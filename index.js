@@ -304,32 +304,50 @@ async function sendHeartbeat() {
 }
 
 // Backfills Roblox square game logos (icon_url) and 16:9 thumbnails (thumb_url) into Supabase
+let artSyncRunning = false;
 async function syncMissingRobloxArt() {
-  const { data, error } = await supabase
-    .from('roblox_games')
-    .select('universe_id')
-    .or('icon_url.is.null,thumb_url.is.null')
-    .not('last_synced', 'is', null)
-    .order('playing', { ascending: false })
-    .limit(250);
-  if (error) {
-    if (!/column .* does not exist/i.test(error.message)) {
-      console.warn('[RUSHED Bot] Art sync query failed:', error.message);
+  if (artSyncRunning) return;
+  artSyncRunning = true;
+  let totalUpdated = 0;
+  try {
+    for (let page = 0; page < 20; page++) {
+      const { data, error } = await supabase
+        .from('roblox_games')
+        .select('universe_id,icon_url,thumb_url')
+        .or('icon_url.is.null,thumb_url.is.null')
+        .not('last_synced', 'is', null)
+        .order('playing', { ascending: false })
+        .limit(100);
+      if (error) {
+        if (!/column .* does not exist/i.test(error.message)) {
+          console.warn('[RUSHED Bot] Art sync query failed:', error.message);
+        }
+        break;
+      }
+      if (!data?.length) break;
+      const artMap = await fetchGameArtBatch(data.map(r => r.universe_id));
+      const updates = data.map(row => {
+        const uid = String(row.universe_id);
+        const found = artMap.get(uid) || {};
+        const icon = found.icon_url || row.icon_url || found.thumb_url || '';
+        const thumb = found.thumb_url || row.thumb_url || found.icon_url || '';
+        return { uid: row.universe_id, patch: { icon_url: icon, thumb_url: thumb } };
+      });
+      for (let i = 0; i < updates.length; i += 10) {
+        const slice = updates.slice(i, i + 10);
+        const res = await Promise.all(
+          slice.map(u => supabase.from('roblox_games').update(u.patch).eq('universe_id', u.uid))
+        );
+        totalUpdated += res.filter(r => !r.error).length;
+      }
+      if (data.length < 100) break;
+      await new Promise(r => setTimeout(r, 250));
     }
-    return;
-  }
-  if (!data?.length) return;
-  const artMap = await fetchGameArtBatch(data.map(r => r.universe_id));
-  let updated = 0;
-  for (const [uid, patch] of artMap.entries()) {
-    const { error: uErr } = await supabase
-      .from('roblox_games')
-      .update(patch)
-      .eq('universe_id', Number(uid));
-    if (!uErr) updated++;
-  }
-  if (updated) {
-    console.log(`[RUSHED Bot] Synced Roblox logos & thumbnails for ${updated} Auto-Finder games.`);
+    if (totalUpdated) {
+      console.log(`[RUSHED Bot] Synced Roblox logos & thumbnails for ${totalUpdated} Auto-Finder games.`);
+    }
+  } finally {
+    artSyncRunning = false;
   }
 }
 
