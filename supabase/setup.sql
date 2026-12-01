@@ -17,18 +17,69 @@ create extension if not exists pg_cron;  -- runs the Roblox sync every few minut
 -- ---------- tables ----------------------------------------------------
 create table if not exists public.profiles (
   id          uuid primary key references auth.users(id) on delete cascade,
-  email       text not null,
+  email       text not null default '',
   username    text not null,
   discord     text,
   roblox      text,
   role        text not null default 'scout'
-              check (role in ('founder','co_founder','management','scout_lead','scout')),
+              check (role in ('founder','co_founder','management','scout_lead','scout','learning')),
   status      text not null default 'pending'
               check (status in ('pending','approved','rejected','suspended')),
   created_at  timestamptz not null default now(),
   approved_by uuid references public.profiles(id) on delete set null,
   approved_at timestamptz
 );
+
+-- Upgrade existing profiles table safely (re-runnable)
+alter table public.profiles alter column email set default '';
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('founder','co_founder','management','scout_lead','scout','learning'));
+alter table public.profiles add column if not exists discord_id text;
+alter table public.profiles add column if not exists discord_avatar text;
+alter table public.profiles add column if not exists discord_synced_at timestamptz;
+alter table public.profiles add column if not exists discord_sync_requested_at timestamptz;
+alter table public.profiles add column if not exists discord_sync_note text;
+create unique index if not exists profiles_discord_id_uidx on public.profiles (discord_id) where discord_id is not null;
+
+-- One-time codes so existing users can also link via `/link CODE` in Discord
+create table if not exists public.discord_link_codes (
+  code       text primary key,
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '15 minutes'),
+  used_at    timestamptz
+);
+create index if not exists discord_link_codes_user_idx on public.discord_link_codes (user_id);
+
+-- Training modules & scouting trials (for the Learning role and staff review)
+create table if not exists public.training_progress (
+  user_id      uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  module_id    text not null check (char_length(module_id) between 1 and 60),
+  completed    boolean not null default false,
+  quiz_score   smallint not null default 0 check (quiz_score >= 0),
+  quiz_total   smallint not null default 0 check (quiz_total >= 0),
+  completed_at timestamptz,
+  updated_at   timestamptz not null default now(),
+  primary key (user_id, module_id)
+);
+
+create table if not exists public.trial_submissions (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  name        text not null check (char_length(name) between 1 and 120),
+  link        text not null,
+  genre       text not null default 'Other',
+  ccu         integer not null default 0 check (ccu >= 0),
+  visits      bigint not null default 0 check (visits >= 0),
+  pitch       text not null check (char_length(pitch) between 10 and 2000),
+  status      text not null default 'pending' check (status in ('pending','passed','needs_work')),
+  feedback    text,
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index if not exists trial_submissions_user_idx on public.trial_submissions (user_id, created_at desc);
 
 create table if not exists public.games (
   id                uuid primary key default gen_random_uuid(),
@@ -85,13 +136,23 @@ create table if not exists public.activity (
 
 -- Kept private: no one can read this table from the website.
 create table if not exists public.app_settings (
-  id              boolean primary key default true check (id),
-  discord_webhook text,
-  notify_signup   boolean not null default true,
-  notify_submit   boolean not null default true,
-  notify_review   boolean not null default true,
-  notify_deal     boolean not null default true
+  id                   boolean primary key default true check (id),
+  discord_webhook      text,
+  notify_signup        boolean not null default true,
+  notify_submit        boolean not null default true,
+  notify_review        boolean not null default true,
+  notify_deal          boolean not null default true,
+  discord_guild_id     text not null default '1573726328954294395',
+  discord_role_map     jsonb not null default '{}'::jsonb,
+  discord_auto_approve boolean not null default true,
+  discord_auto_pause   boolean not null default true,
+  bot_last_seen        timestamptz
 );
+alter table public.app_settings add column if not exists discord_guild_id text not null default '1573726328954294395';
+alter table public.app_settings add column if not exists discord_role_map jsonb not null default '{}'::jsonb;
+alter table public.app_settings add column if not exists discord_auto_approve boolean not null default true;
+alter table public.app_settings add column if not exists discord_auto_pause boolean not null default true;
+alter table public.app_settings add column if not exists bot_last_seen timestamptz;
 insert into public.app_settings (id) values (true) on conflict do nothing;
 
 -- ---------- who-is-who helpers ---------------------------------------
@@ -103,11 +164,15 @@ create or replace function public.is_approved() returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(public.my_role() is not null, false)
 $$;
+create or replace function public.is_scout() returns boolean   -- full scouting write access (excludes view-only learning)
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role() in ('founder','co_founder','management','scout_lead','scout'), false)
+$$;
 create or replace function public.is_owner() returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(public.my_role() in ('founder','co_founder'), false)
 $$;
-create or replace function public.is_staff() returns boolean   -- can review games
+create or replace function public.is_staff() returns boolean   -- can review games & trials
 language sql stable security definer set search_path = public as $$
   select coalesce(public.my_role() in ('founder','co_founder','management','scout_lead'), false)
 $$;
@@ -141,26 +206,62 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.log_activity(text, uuid) from public, anon, authenticated;
 
--- ---------- new sign-ups ---------------------------------------------
+-- ---------- new sign-ups (email or Discord OAuth) --------------------
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare first boolean;
+declare
+  first boolean;
+  is_discord boolean;
+  d_id text;
+  d_user text;
+  d_avatar text;
+  uname text;
 begin
   select not exists (select 1 from profiles) into first;
-  insert into profiles (id, email, username, discord, roblox, role, status, approved_at)
+  is_discord := coalesce(new.raw_app_meta_data->>'provider', '') = 'discord'
+             or coalesce(new.raw_user_meta_data->>'iss', '') ilike '%discord%';
+  if is_discord then
+    d_id := coalesce(nullif(trim(new.raw_user_meta_data->>'provider_id'), ''), nullif(trim(new.raw_user_meta_data->>'sub'), ''));
+    d_user := left(coalesce(
+      nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+      nullif(trim(new.raw_user_meta_data->>'name'), ''),
+      nullif(trim(new.raw_user_meta_data#>>'{custom_claims,global_name}'), '')
+    ), 40);
+    d_avatar := nullif(trim(new.raw_user_meta_data->>'avatar_url'), '');
+    uname := left(coalesce(
+      nullif(trim(new.raw_user_meta_data#>>'{custom_claims,global_name}'), ''),
+      d_user,
+      nullif(split_part(coalesce(new.email, ''), '@', 1), ''),
+      'Scout'
+    ), 40);
+  else
+    d_user := left(nullif(trim(new.raw_user_meta_data->>'discord'), ''), 40);
+    uname := left(coalesce(
+      nullif(trim(new.raw_user_meta_data->>'username'), ''),
+      nullif(split_part(coalesce(new.email, ''), '@', 1), ''),
+      'Scout'
+    ), 40);
+  end if;
+
+  insert into profiles (id, email, username, discord, discord_id, discord_avatar, roblox, role, status, approved_at, discord_sync_requested_at, discord_sync_note)
   values (
-    new.id, new.email,
-    left(coalesce(nullif(trim(new.raw_user_meta_data->>'username'), ''), split_part(new.email, '@', 1)), 40),
-    left(nullif(trim(new.raw_user_meta_data->>'discord'), ''), 40),
+    new.id, coalesce(new.email, ''), uname, d_user, d_id, d_avatar,
     left(nullif(trim(new.raw_user_meta_data->>'roblox'), ''), 40),
-    case when first then 'founder' else 'scout' end,
+    case when first then 'founder' else 'learning' end,
     case when first then 'approved' else 'pending' end,
-    case when first then now() end);
-  insert into activity (who, text) values (new.id, case when first then 'set up the dashboard as Founder' else 'signed up and is waiting for verification' end);
-  if not first then
+    case when first then now() end,
+    case when d_id is not null then now() end,
+    case when d_id is not null and not first then 'Checking your roles in the RUSHED Discord server…' end
+  );
+  insert into activity (who, text) values (new.id, case
+    when first then 'set up the dashboard as Founder'
+    when d_id is not null then 'signed in with Discord (syncing server roles)'
+    else 'signed up and is waiting for verification'
+  end);
+  if not first and d_id is null then
     perform discord_notify('signup', 'New dashboard sign-up waiting for verification',
       format('**%s** (Discord: %s) signed up with %s. An owner needs to verify them in Dashboard → Team.',
-        coalesce(new.raw_user_meta_data->>'username', '?'), coalesce(nullif(new.raw_user_meta_data->>'discord', ''), 'not given'), new.email),
+        uname, coalesce(d_user, 'not given'), coalesce(nullif(new.email, ''), 'no email')),
       16769889);
   end if;
   return new;
@@ -169,16 +270,106 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- ---------- Discord OAuth identity sync & bot link codes -------------
+-- Reads the verified Discord identity from Supabase auth.identities and triggers a bot role check.
+create or replace function public.sync_my_discord_identity() returns jsonb
+language plpgsql security definer set search_path = public, auth as $$
+declare
+  ident record;
+  d_id text;
+  d_user text;
+  d_avatar text;
+  taken uuid;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  select i.provider_id, i.identity_data into ident
+    from auth.identities i
+   where i.user_id = auth.uid() and i.provider = 'discord'
+   order by i.updated_at desc nulls last
+   limit 1;
+  if not found then
+    return jsonb_build_object('linked', false);
+  end if;
+  d_id := coalesce(
+    nullif(trim(ident.identity_data->>'provider_id'), ''),
+    nullif(trim(ident.identity_data->>'sub'), ''),
+    nullif(trim(ident.provider_id), '')
+  );
+  if d_id is null then
+    return jsonb_build_object('linked', false);
+  end if;
+  select id into taken from public.profiles where discord_id = d_id and id <> auth.uid() limit 1;
+  if found then
+    return jsonb_build_object('linked', false, 'error', 'That Discord account is already linked to another dashboard account.');
+  end if;
+  d_user := left(coalesce(
+    nullif(trim(ident.identity_data->>'full_name'), ''),
+    nullif(trim(ident.identity_data->>'name'), ''),
+    nullif(trim(ident.identity_data#>>'{custom_claims,global_name}'), '')
+  ), 40);
+  d_avatar := nullif(trim(ident.identity_data->>'avatar_url'), '');
+  perform set_config('rushed.system', 'on', true);
+  update public.profiles set
+    discord_id = d_id,
+    discord = coalesce(d_user, discord),
+    discord_avatar = coalesce(d_avatar, discord_avatar),
+    discord_sync_requested_at = now(),
+    discord_sync_note = case when status <> 'approved' then 'Checking your roles in the RUSHED Discord server…' else discord_sync_note end
+   where id = auth.uid();
+  return jsonb_build_object('linked', true, 'discord_id', d_id, 'discord', d_user);
+end $$;
+
+create or replace function public.request_discord_sync() returns void
+language plpgsql security definer set search_path = public as $$
+declare cur_id text;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  select discord_id into cur_id from public.profiles where id = auth.uid();
+  if cur_id is null then raise exception 'Link your Discord account first'; end if;
+  perform set_config('rushed.system', 'on', true);
+  update public.profiles set
+    discord_sync_requested_at = now(),
+    discord_sync_note = 'Sync requested — checking your roles in the RUSHED Discord server…'
+   where id = auth.uid();
+end $$;
+
+create or replace function public.create_discord_link_code() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  c text;
+  exp timestamptz := now() + interval '15 minutes';
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  delete from public.discord_link_codes where user_id = auth.uid() or expires_at < now();
+  c := 'RSH-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
+  insert into public.discord_link_codes (code, user_id, expires_at) values (c, auth.uid(), exp);
+  return jsonb_build_object('code', c, 'expires_at', exp);
+end $$;
+
+create or replace function public.discord_bot_status() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'online', coalesce(bot_last_seen > now() - interval '3 minutes', false),
+    'last_seen', bot_last_seen,
+    'guild_id', discord_guild_id
+  ) from public.app_settings where id
+$$;
+
 -- ---------- profile rules --------------------------------------------
 -- People can edit their own name/Discord/Roblox. Only owners can change role or
 -- status, nobody can change their own role/status, and only the Founder can
--- give or take away the Founder/Co-Founder roles.
+-- give or take away the Founder/Co-Founder roles. Discord IDs are system-managed.
 create or replace function public.guard_profile() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare actor text := public.my_role();
 begin
-  if auth.uid() is null then return new; end if;  -- SQL editor / server
+  if auth.uid() is null or current_setting('rushed.system', true) = 'on' then return new; end if;  -- SQL editor / bot / RPC
   new.id := old.id; new.email := old.email; new.created_at := old.created_at;
+  new.discord_id := old.discord_id;
+  new.discord_avatar := old.discord_avatar;
+  new.discord_synced_at := old.discord_synced_at;
+  new.discord_sync_requested_at := old.discord_sync_requested_at;
+  new.discord_sync_note := old.discord_sync_note;
   if new.role is distinct from old.role or new.status is distinct from old.status then
     if actor not in ('founder','co_founder') then raise exception 'Only an owner can change roles or verify accounts'; end if;
     if old.id = auth.uid() then raise exception 'You can''t change your own role or status'; end if;
@@ -204,6 +395,57 @@ end $$;
 drop trigger if exists guard_profile on public.profiles;
 create trigger guard_profile before update on public.profiles
   for each row execute function public.guard_profile();
+
+-- ---------- trial submission rules (for Learning role) ---------------
+create or replace function public.guard_trial() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare staff boolean := public.is_staff();
+begin
+  if auth.uid() is null or current_setting('rushed.system', true) = 'on' then return new; end if;
+  if tg_op = 'INSERT' then
+    new.user_id := auth.uid();
+    new.status := 'pending';
+    new.feedback := null;
+    new.reviewed_by := null;
+    new.reviewed_at := null;
+    new.created_at := now();
+    return new;
+  end if;
+  if not staff then raise exception 'Only staff can review scouting trials'; end if;
+  new.id := old.id; new.user_id := old.user_id; new.created_at := old.created_at;
+  new.name := old.name; new.link := old.link; new.genre := old.genre;
+  new.ccu := old.ccu; new.visits := old.visits; new.pitch := old.pitch;
+  if new.status is distinct from old.status then
+    new.reviewed_by := auth.uid();
+    new.reviewed_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_trial on public.trial_submissions;
+create trigger guard_trial before insert or update on public.trial_submissions
+  for each row execute function public.guard_trial();
+
+create or replace function public.after_trial() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare who text := coalesce((select username from profiles where id = auth.uid()), 'someone');
+        trainee text := coalesce((select username from profiles where id = new.user_id), 'a learner');
+begin
+  if tg_op = 'INSERT' then
+    perform log_activity(format('submitted a scouting trial: %s', new.name));
+    perform discord_notify('submit', 'New scouting trial: ' || new.name,
+      format('**%s** (Learning) submitted a trial pick (%s · %s CCU). Staff can grade it in Dashboard → Training.', trainee, new.genre, new.ccu), 7756015);
+  elsif new.status is distinct from old.status and new.status <> 'pending' then
+    perform log_activity(format('marked %s''s trial (%s) as %s', trainee, new.name, replace(new.status, '_', ' ')));
+    perform discord_notify('review', format('Trial %s: %s', case new.status when 'passed' then 'Passed' else 'Needs work' end, new.name),
+      format('Trainee: **%s** · Reviewed by %s%s', trainee, who,
+        case when coalesce(new.feedback, '') <> '' then E'\n“' || left(new.feedback, 300) || '”' else '' end),
+      case new.status when 'passed' then 3126380 else 16769889 end);
+  end if;
+  return null;
+end $$;
+drop trigger if exists after_trial on public.trial_submissions;
+create trigger after_trial after insert or update on public.trial_submissions
+  for each row execute function public.after_trial();
 
 -- ---------- game rules -----------------------------------------------
 create or replace function public.guard_game() returns trigger
@@ -299,15 +541,24 @@ drop trigger if exists after_stat on public.game_stats;
 create trigger after_stat after insert on public.game_stats
   for each row execute function public.after_stat();
 
--- ---------- owner-only settings (Discord webhook) ---------------------
+-- ---------- owner-only settings (Discord webhook & role sync) ---------
 create or replace function public.get_settings() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare s app_settings;
 begin
   if not public.is_owner() then raise exception 'Owners only'; end if;
   select * into s from app_settings where id;
-  return jsonb_build_object('webhook_set', coalesce(s.discord_webhook, '') <> '',
-    'notify_signup', s.notify_signup, 'notify_submit', s.notify_submit, 'notify_review', s.notify_review, 'notify_deal', s.notify_deal);
+  return jsonb_build_object(
+    'webhook_set', coalesce(s.discord_webhook, '') <> '',
+    'notify_signup', s.notify_signup, 'notify_submit', s.notify_submit,
+    'notify_review', s.notify_review, 'notify_deal', s.notify_deal,
+    'discord_guild_id', s.discord_guild_id,
+    'discord_role_map', s.discord_role_map,
+    'discord_auto_approve', s.discord_auto_approve,
+    'discord_auto_pause', s.discord_auto_pause,
+    'bot_last_seen', s.bot_last_seen,
+    'bot_online', coalesce(s.bot_last_seen > now() - interval '3 minutes', false)
+  );
 end $$;
 
 create or replace function public.save_settings(webhook text, n_signup boolean, n_submit boolean, n_review boolean, n_deal boolean)
@@ -322,6 +573,22 @@ begin
     notify_signup = n_signup, notify_submit = n_submit, notify_review = n_review, notify_deal = n_deal
    where id;
   perform log_activity('updated the Discord settings');
+end $$;
+
+create or replace function public.save_discord_sync_settings(guild_id text, role_map jsonb, auto_approve boolean, auto_pause boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'Owners only'; end if;
+  if guild_id is null or guild_id !~ '^\d{17,22}$' then
+    raise exception 'Discord server ID should be a 17-22 digit number';
+  end if;
+  update app_settings set
+    discord_guild_id = guild_id,
+    discord_role_map = coalesce(role_map, '{}'::jsonb),
+    discord_auto_approve = coalesce(auto_approve, true),
+    discord_auto_pause = coalesce(auto_pause, true)
+   where id;
+  perform log_activity('updated Discord role sync settings');
 end $$;
 
 create or replace function public.test_webhook() returns void
@@ -339,12 +606,15 @@ begin
 end $$;
 
 -- ---------- row level security --------------------------------------
-alter table public.profiles     enable row level security;
-alter table public.games        enable row level security;
-alter table public.game_stats   enable row level security;
-alter table public.watchlist    enable row level security;
-alter table public.activity     enable row level security;
-alter table public.app_settings enable row level security;   -- no policies = nobody can read it
+alter table public.profiles           enable row level security;
+alter table public.games              enable row level security;
+alter table public.game_stats         enable row level security;
+alter table public.watchlist          enable row level security;
+alter table public.activity           enable row level security;
+alter table public.app_settings       enable row level security;   -- no policies = nobody can read it
+alter table public.discord_link_codes enable row level security;   -- managed via RPC / bot only
+alter table public.training_progress  enable row level security;
+alter table public.trial_submissions  enable row level security;
 
 drop policy if exists "see own or team"  on public.profiles;
 drop policy if exists "edit own or owner" on public.profiles;
@@ -356,16 +626,16 @@ drop policy if exists "team adds games"    on public.games;
 drop policy if exists "team updates games" on public.games;
 drop policy if exists "remove games"       on public.games;
 create policy "team reads games"   on public.games for select to authenticated using (public.is_approved());
-create policy "team adds games"    on public.games for insert to authenticated with check (public.is_approved());
-create policy "team updates games" on public.games for update to authenticated using (public.is_approved());
+create policy "team adds games"    on public.games for insert to authenticated with check (public.is_scout());
+create policy "team updates games" on public.games for update to authenticated using (public.is_scout());
 create policy "remove games"       on public.games for delete to authenticated
-  using (public.is_owner() or (submitted_by = auth.uid() and status = 'pending'));
+  using (public.is_owner() or (public.is_scout() and submitted_by = auth.uid() and status = 'pending'));
 
 drop policy if exists "team reads stats" on public.game_stats;
 drop policy if exists "team adds stats"  on public.game_stats;
 create policy "team reads stats" on public.game_stats for select to authenticated using (public.is_approved());
 create policy "team adds stats"  on public.game_stats for insert to authenticated
-  with check (public.is_approved() and recorded_by = auth.uid());
+  with check (public.is_scout() and recorded_by = auth.uid());
 
 drop policy if exists "own watchlist" on public.watchlist;
 create policy "own watchlist" on public.watchlist for all to authenticated
@@ -374,17 +644,57 @@ create policy "own watchlist" on public.watchlist for all to authenticated
 drop policy if exists "team reads activity" on public.activity;
 create policy "team reads activity" on public.activity for select to authenticated using (public.is_approved());
 
+drop policy if exists "read own or staff training" on public.training_progress;
+drop policy if exists "write own training"         on public.training_progress;
+create policy "read own or staff training" on public.training_progress for select to authenticated
+  using (public.is_approved() and (user_id = auth.uid() or public.is_staff()));
+create policy "write own training"         on public.training_progress for all to authenticated
+  using (public.is_approved() and user_id = auth.uid()) with check (public.is_approved() and user_id = auth.uid());
+
+drop policy if exists "read own or staff trials" on public.trial_submissions;
+drop policy if exists "submit own trial"         on public.trial_submissions;
+drop policy if exists "staff reviews trials"     on public.trial_submissions;
+create policy "read own or staff trials" on public.trial_submissions for select to authenticated
+  using (public.is_approved() and (user_id = auth.uid() or public.is_staff()));
+create policy "submit own trial"         on public.trial_submissions for insert to authenticated
+  with check (public.is_approved() and user_id = auth.uid());
+create policy "staff reviews trials"     on public.trial_submissions for update to authenticated
+  using (public.is_staff());
+
 -- Lock everything down for signed-out visitors, then grant only what the policies allow.
-revoke all on public.profiles, public.games, public.game_stats, public.watchlist, public.activity, public.app_settings from anon;
-revoke all on public.profiles, public.games, public.game_stats, public.watchlist, public.activity, public.app_settings from authenticated;
+revoke all on public.profiles, public.games, public.game_stats, public.watchlist, public.activity, public.app_settings,
+  public.discord_link_codes, public.training_progress, public.trial_submissions from anon;
+revoke all on public.profiles, public.games, public.game_stats, public.watchlist, public.activity, public.app_settings,
+  public.discord_link_codes, public.training_progress, public.trial_submissions from authenticated;
 -- emails stay private: only owners can read them, through member_emails()
-grant select (id, username, discord, roblox, role, status, created_at, approved_by, approved_at) on public.profiles to authenticated;
+grant select (id, username, discord, discord_id, discord_avatar, discord_synced_at, discord_sync_requested_at, discord_sync_note, roblox, role, status, created_at, approved_by, approved_at) on public.profiles to authenticated;
 grant update (username, discord, roblox, role, status) on public.profiles to authenticated;
-grant select, insert, update, delete on public.games, public.watchlist to authenticated;
+grant select, insert, update, delete on public.games, public.watchlist, public.training_progress to authenticated;
+grant select, insert, update on public.trial_submissions to authenticated;
 grant select, insert on public.game_stats to authenticated;
 grant select on public.activity to authenticated;
-revoke execute on function public.get_settings(), public.save_settings(text, boolean, boolean, boolean, boolean), public.test_webhook(), public.member_emails() from public, anon;
-grant execute on function public.get_settings(), public.save_settings(text, boolean, boolean, boolean, boolean), public.test_webhook(), public.member_emails() to authenticated;
+revoke execute on function
+  public.get_settings(),
+  public.save_settings(text, boolean, boolean, boolean, boolean),
+  public.save_discord_sync_settings(text, jsonb, boolean, boolean),
+  public.test_webhook(),
+  public.member_emails(),
+  public.sync_my_discord_identity(),
+  public.request_discord_sync(),
+  public.create_discord_link_code(),
+  public.discord_bot_status()
+  from public, anon;
+grant execute on function
+  public.get_settings(),
+  public.save_settings(text, boolean, boolean, boolean, boolean),
+  public.save_discord_sync_settings(text, jsonb, boolean, boolean),
+  public.test_webhook(),
+  public.member_emails(),
+  public.sync_my_discord_identity(),
+  public.request_discord_sync(),
+  public.create_discord_link_code(),
+  public.discord_bot_status()
+  to authenticated;
 
 -- =====================================================================
 -- ROBLOX SYNC
@@ -610,7 +920,7 @@ $$;
 create or replace function public.roblox_dismiss(uid bigint, hide boolean default true) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_approved() then raise exception 'Not allowed'; end if;
+  if not public.is_scout() then raise exception 'Not allowed'; end if;
   update roblox_games set dismissed_by = case when hide then auth.uid() end, dismissed_at = case when hide then now() end where universe_id = uid;
 end $$;
 
@@ -662,3 +972,15 @@ grant execute on function public.game_growth() to authenticated;
 
 -- every 5 minutes
 select cron.schedule('rushed-roblox-sync', '*/5 * * * *', 'select public.roblox_tick()');
+
+-- Let the Discord bot receive instant updates when users sign in or request a role sync
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'profiles'
+  ) then
+    alter publication supabase_realtime add table public.profiles;
+  end if;
+exception when others then null;
+end $$;

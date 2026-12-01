@@ -55,8 +55,16 @@
     if (/Password should be/i.test(m)) return 'That password is too weak. Use at least 8 characters.';
     if (/Failed to fetch|NetworkError/i.test(m)) return 'Couldn\'t reach the dashboard server. Check your connection.';
     if (/row-level security|permission denied/i.test(m)) return 'You don\'t have permission to do that.';
+    if (/provider is not enabled|Unsupported provider/i.test(m)) return 'Discord sign-in isn\'t enabled in Supabase yet (Authentication → Providers → Discord).';
+    if (/manual linking is disabled/i.test(m)) return 'Direct Discord linking isn\'t turned on in Supabase yet. Use "LINK WITH /link CODE" instead, or enable Manual Linking in Supabase Auth settings.';
     return m;
   };
+
+  const signInWithDiscord = (btn, msg) => busy(btn, async () => {
+    say(msg, 'Opening Discord…');
+    const { error } = await sb.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: dashUrl } });
+    if (error) say(msg, friendly(error), true);
+  });
 
   if (page === 'signup') return initSignup();
   initApp();
@@ -67,6 +75,8 @@
   function initSignup() {
     const f = $('#signup-form');
     const msg = $('#signup-note');
+    const dBtn = $('#discord-signup-btn');
+    if (dBtn) dBtn.addEventListener('click', () => signInWithDiscord(dBtn, msg));
     f.addEventListener('submit', e => {
       e.preventDefault();
       const v = k => f[k].value.trim();
@@ -95,33 +105,88 @@
      ===================================================================== */
   function initApp() {
     /* ---------- state ---------- */
-    const PROFILE_COLS = 'id,username,discord,roblox,role,status,created_at,approved_at';
+    const PROFILE_COLS = 'id,username,discord,discord_id,discord_avatar,discord_synced_at,discord_sync_requested_at,discord_sync_note,roblox,role,status,created_at,approved_at';
     const RBX_COLS = 'universe_id,place_id,name,creator_name,creator_type,genre,subgenre,playing,visits,favorites,up_votes,down_votes,created,updated,growth_7d,sources,last_synced,dismissed_by,dismissed_at';
-    let user = null, me = null;
+    let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
-    let loadedAt = 0;
-    const ROLES = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout' };
+    let trainingProg = [], trials = [];
+    let loadedAt = 0, pendingPollTimer = null;
+    const ROLES = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout', learning: 'Learning' };
     const OWNER = ['founder', 'co_founder'];
     const STAFF = [...OWNER, 'management', 'scout_lead'];
     const isOwner = () => !!me && OWNER.includes(me.role);
     const isStaff = () => !!me && STAFF.includes(me.role);
+    const isScout = () => !!me && me.role !== 'learning';
+    const isLearning = () => !!me && me.role === 'learning';
     const CONTACT = { none: 'Not contacted', contacted: 'Contacted', talking: 'In talks', deal: 'Deal closed', declined: 'Declined' };
     const STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Passed' };
+    const TRIAL_STATUS = { pending: 'Waiting for review', passed: 'Passed ✓', needs_work: 'Needs work' };
     const GENRES = ['Simulator', 'Tycoon', 'Obby', 'Fighting', 'Shooter', 'Horror', 'RPG', 'Roleplay', 'Tower Defense', 'Survival', 'Racing', 'Sports', 'Puzzle', 'Party', 'Incremental', 'Strategy', 'Adventure', 'Other'];
 
     const authView = $('#auth-view'), appView = $('#app-view');
     const forms = { login: $('#login-form'), forgot: $('#forgot-form'), reset: $('#reset-form'), pending: $('#pending-view') };
+    const stopPendingPoll = () => { if (pendingPollTimer) { clearInterval(pendingPollTimer); pendingPollTimer = null; } };
     const showAuth = which => {
+      if (which !== 'pending') stopPendingPoll();
       appView.hidden = true; authView.hidden = false;
       Object.entries(forms).forEach(([k, n]) => { n.hidden = k !== which; });
       const first = forms[which] && $('input', forms[which]); if (first) first.focus({ preventScroll: true });
     };
     $$('[data-auth]').forEach(b => b.addEventListener('click', () => showAuth(b.dataset.auth)));
     $('#forgot-open').addEventListener('click', () => { forms.forgot.email.value = forms.login.email.value; showAuth('forgot'); });
-    $$('[data-signout]').forEach(b => b.addEventListener('click', async () => { await sb.auth.signOut(); me = null; showAuth('login'); }));
+    $$('[data-signout]').forEach(b => b.addEventListener('click', async () => { stopPendingPoll(); await sb.auth.signOut(); me = null; showAuth('login'); }));
+    const loginDiscordBtn = $('#discord-login-btn');
+    if (loginDiscordBtn) loginDiscordBtn.addEventListener('click', () => signInWithDiscord(loginDiscordBtn, $('#login-note')));
 
     let recovering = isRecovery;
     sb.auth.onAuthStateChange(event => { if (event === 'PASSWORD_RECOVERY') { recovering = true; showAuth('reset'); } });
+
+    const paintBotDot = (dotEl, st) => {
+      if (!dotEl) return;
+      const on = !!(st && st.online);
+      dotEl.classList.toggle('on', on);
+      dotEl.textContent = on ? 'Bot online' : 'Bot offline';
+    };
+    const fetchBotStatus = async () => {
+      const { data, error } = await sb.rpc('discord_bot_status');
+      botStatus = error ? null : data;
+      return botStatus;
+    };
+    const linkDiscordIdentity = (btn, noteEl) => busy(btn, async () => {
+      say(noteEl, 'Opening Discord to link your account…');
+      if (typeof sb.auth.linkIdentity !== 'function') {
+        return say(noteEl, 'Use "LINK WITH /link CODE" below to connect your Discord account.', true);
+      }
+      const { error } = await sb.auth.linkIdentity({ provider: 'discord', options: { redirectTo: dashUrl } });
+      if (error) say(noteEl, friendly(error), true);
+    });
+    const showLinkCode = (btn, boxEl, noteEl) => busy(btn, async () => {
+      say(noteEl, 'Generating code…');
+      const { data, error } = await sb.rpc('create_discord_link_code');
+      if (error) return say(noteEl, friendly(error), true);
+      const cmd = `/link ${data.code}`;
+      boxEl.hidden = false;
+      boxEl.replaceChildren(
+        el('div', { class: 'code-pill' },
+          el('span', {}, cmd),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async e => {
+            try { await navigator.clipboard.writeText(cmd); e.currentTarget.textContent = 'COPIED ✓'; } catch {}
+          } }, 'COPY')),
+        el('p', { class: 'hint' }, 'Run that command in the RUSHED Discord server (valid 15 min). Your role syncs right away.')
+      );
+      say(noteEl, 'Code ready — run it in the RUSHED Discord server.');
+    });
+    const triggerDiscordSync = (btn, noteEl, afterFn) => busy(btn, async () => {
+      say(noteEl, 'Asking the Discord bot to check your server roles…');
+      const { error } = await sb.rpc('request_discord_sync');
+      if (error) return say(noteEl, friendly(error), true);
+      say(noteEl, 'Sync requested — checking your roles…');
+      for (let i = 0; i < 6; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        if (afterFn && await afterFn()) return;
+      }
+      say(noteEl, 'Sync queued. If the bot is online, refresh in a moment.');
+    });
 
     forms.login.addEventListener('submit', e => {
       e.preventDefault();
@@ -158,27 +223,80 @@
       });
     });
     $('#pending-refresh').addEventListener('click', async () => { const { data } = await sb.auth.getSession(); route(data.session); });
+    $('#pending-link-discord').addEventListener('click', e => linkDiscordIdentity(e.currentTarget, $('#pending-discord-err')));
+    $('#pending-bot-code').addEventListener('click', e => showLinkCode(e.currentTarget, $('#pending-code-out'), $('#pending-discord-err')));
+    $('#pending-sync-now').addEventListener('click', e => triggerDiscordSync(e.currentTarget, $('#pending-discord-err'), async () => {
+      const { data: p } = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();
+      if (p && p.status === 'approved') { me = p; stopPendingPoll(); await startApp(); return true; }
+      if (p) paintPendingDiscord(p);
+      return false;
+    }));
 
     const route = async session => {
       if (recovering) return showAuth('reset');
       if (!session) return showAuth('login');
       user = session.user;
-      const { data: prof, error } = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();
+      let { data: prof, error } = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();
       if (error) { say($('#login-note'), friendly(error), true); return showAuth('login'); }
+      // If the user has a Discord OAuth identity that isn't copied to profiles yet, sync it securely via RPC.
+      const hasDiscordIdent = Array.isArray(user.identities) && user.identities.some(i => i.provider === 'discord');
+      if (prof && !prof.discord_id && hasDiscordIdent) {
+        const { data: res } = await sb.rpc('sync_my_discord_identity');
+        if (res && res.error) say($('#pending-discord-err'), res.error, true);
+        const fresh = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();
+        if (fresh.data) prof = fresh.data;
+      }
+      await fetchBotStatus();
       if (!prof || prof.status !== 'approved') return showPending(prof);
+      stopPendingPoll();
       me = prof;
       await startApp();
     };
+    const paintPendingDiscord = prof => {
+      paintBotDot($('#pending-bot-dot'), botStatus);
+      const linked = !!(prof && prof.discord_id);
+      $('#pending-discord-title').textContent = linked ? `Discord linked · ${prof.discord || prof.discord_id}` : 'Discord role sync';
+      $('#pending-link-discord').hidden = linked;
+      $('#pending-bot-code').hidden = linked;
+      $('#pending-sync-now').hidden = !linked;
+      if (linked) {
+        $('#pending-sync-note').textContent = prof.discord_sync_note || (botStatus && botStatus.online
+          ? 'Checking your roles in the RUSHED Discord server…'
+          : 'Your Discord is linked! Once the RUSHED Discord bot is online, your server role (Learning, Scout, etc.) will sync automatically.');
+      } else {
+        $('#pending-sync-note').textContent = 'Link your Discord account to automatically get your role from the RUSHED Discord server (Learning, Scout, Scout Lead, etc.).';
+      }
+    };
     const showPending = prof => {
       showAuth('pending');
-      $('#pending-email').textContent = user.email;
+      paintPendingDiscord(prof);
+      $('#pending-email').textContent = user.email || '(Discord account)';
       const status = prof ? prof.status : 'pending';
       const blocked = status === 'rejected' || status === 'suspended';
       $('#pending-eyebrow').textContent = blocked ? (status === 'rejected' ? 'ACCESS DECLINED' : 'ACCESS PAUSED') : 'WAITING FOR VERIFICATION';
-      $('#pending-title').textContent = blocked ? 'No dashboard access right now.' : 'You\'re almost in.';
+      $('#pending-title').textContent = blocked ? 'No dashboard access right now.' : (prof && prof.discord_id ? 'Syncing your Discord role…' : 'You\'re almost in.');
       $('#pending-body').hidden = blocked;
-      if (blocked && !$('#blocked-msg')) $('#pending-body').after(el('p', { id: 'blocked-msg', class: 'muted', text: 'An owner has turned off dashboard access for this account. If you think that\'s a mistake, ask in the RUSHED Discord.' }));
+      if (blocked && !$('#blocked-msg')) $('#pending-body').after(el('p', { id: 'blocked-msg', class: 'muted', text: (prof && prof.discord_sync_note) || 'Dashboard access is paused for this account. If you have a Learning or Scout role in the RUSHED Discord, press SYNC ROLE NOW above.' }));
+      else if (blocked && $('#blocked-msg')) $('#blocked-msg').textContent = (prof && prof.discord_sync_note) || 'Dashboard access is paused for this account. If you have a Learning or Scout role in the RUSHED Discord, press SYNC ROLE NOW above.';
       if (!blocked && $('#blocked-msg')) $('#blocked-msg').remove();
+      // Auto-poll briefly when Discord is linked & waiting so approval opens automatically!
+      stopPendingPoll();
+      if (prof && prof.discord_id && status === 'pending') {
+        let tries = 0;
+        pendingPollTimer = setInterval(async () => {
+          tries++;
+          if (tries > 12 || !user) return stopPendingPoll();
+          const { data: fresh } = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();
+          if (!fresh) return;
+          if (fresh.status === 'approved') {
+            stopPendingPoll();
+            me = fresh;
+            await startApp();
+            return;
+          }
+          paintPendingDiscord(fresh);
+        }, 2500);
+      }
     };
 
     (async () => {
@@ -242,7 +360,12 @@
       await loadAll(); renderAll();
       return true;
     };
-    const avatar = name => el('span', { class: 'avatar', 'aria-hidden': 'true' }, (name || '?').charAt(0).toUpperCase());
+    const avatar = (name, url) => {
+      const n = el('span', { class: 'avatar', 'aria-hidden': 'true' });
+      if (url && /^https:\/\//.test(url)) n.append(el('img', { src: url, alt: '', loading: 'lazy' }));
+      else n.textContent = (name || '?').charAt(0).toUpperCase();
+      return n;
+    };
 
     /* ---------- loading ---------- */
     // Supabase returns at most 1000 rows per request, so big tables are read page by page.
@@ -256,7 +379,7 @@
       }
     };
     async function loadAll() {
-      const [p, g, s, w, a, r, st] = await Promise.all([
+      const [p, g, s, w, a, r, st, tp, tr, bs] = await Promise.all([
         sb.from('profiles').select(PROFILE_COLS).order('created_at'),
         fetchAll(() => sb.from('games').select('*').order('created_at', { ascending: false })),
         sb.rpc('game_growth'),
@@ -264,12 +387,18 @@
         sb.from('activity').select('*').order('at', { ascending: false }).limit(300),
         fetchAll(() => sb.from('roblox_games').select(RBX_COLS).gte('playing', 10).not('last_synced', 'is', null).order('universe_id')),
         sb.rpc('roblox_status'),
+        sb.from('training_progress').select('*'),
+        sb.from('trial_submissions').select('*').order('created_at', { ascending: false }).limit(200),
+        sb.rpc('discord_bot_status'),
       ]);
       const err = [p, g, s, w, a].find(x => x.error);
       if (err) { toast(friendly(err.error), true); return; }
       team = p.data; games = g.data; activity = a.data; watch = new Set(w.data.map(x => x.game_id));
       growthBy = new Map((s.data || []).map(x => [x.game_id, x]));
       rbx = r.error ? [] : r.data; rbxStatus = st.error ? null : st.data;
+      trainingProg = tp.error ? [] : tp.data;
+      trials = tr.error ? [] : tr.data;
+      botStatus = bs.error ? null : bs.data;
       me = member(me.id) || me;
       if (isOwner()) { const { data } = await sb.rpc('member_emails'); emails = new Map((data || []).map(x => [x.id, x.email])); }
       loadedAt = Date.now();
@@ -290,7 +419,10 @@
 
     /* ---------- navigation ---------- */
     const views = $$('.view').map(v => v.id.replace('view-', ''));
-    const allowed = v => views.includes(v) && !(v === 'settings' && !isOwner()) && !(v === 'activity' && !isStaff());
+    const allowed = v => views.includes(v)
+      && !(v === 'settings' && !isOwner())
+      && !(v === 'activity' && !isStaff())
+      && !(['submit', 'submissions', 'outreach'].includes(v) && !isScout());
     function go() {
       if (!me || appView.hidden) return;
       let v = location.hash.slice(1) || 'overview';
@@ -306,15 +438,24 @@
       if (!me) return;
       $$('[data-owner]').forEach(n => { n.hidden = !isOwner(); });
       $$('[data-staff]').forEach(n => { n.hidden = !isStaff(); });
-      $('#me-name').textContent = me.username; $('#me-role').textContent = ROLES[me.role];
-      $('#me-avatar').textContent = me.username.charAt(0).toUpperCase();
+      $$('[data-scout]').forEach(n => { n.hidden = !isScout(); });
+      $('#learning-banner').hidden = !isLearning();
+      $('#ov-training-cta').hidden = !isLearning();
+      $('#me-name').textContent = me.username; $('#me-role').textContent = ROLES[me.role] || me.role;
+      const av = $('#me-avatar');
+      if (me.discord_avatar && /^https:\/\//.test(me.discord_avatar)) av.replaceChildren(el('img', { src: me.discord_avatar, alt: '' }));
+      else av.textContent = me.username.charAt(0).toUpperCase();
       $('#hello-name').textContent = me.username;
       const pendingSubs = games.filter(g => g.status === 'pending');
       const myPending = isStaff() ? pendingSubs.length : pendingSubs.filter(g => g.submitted_by === me.id).length;
       $('#badge-subs').textContent = myPending; $('#badge-subs').hidden = !myPending;
       const waiting = team.filter(t => t.status === 'pending').length;
       $('#badge-team').textContent = waiting; $('#badge-team').hidden = !(isOwner() && waiting);
-      renderOverview(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderActivity(); renderAccount();
+      const pendingTrials = trials.filter(t => t.status === 'pending').length;
+      const myDoneCourses = trainingProg.filter(p => p.user_id === me.id && p.completed).length;
+      const trainBadge = isStaff() ? pendingTrials : isLearning() ? Math.max(0, COURSES.length - myDoneCourses) : 0;
+      $('#badge-training').textContent = trainBadge; $('#badge-training').hidden = !trainBadge;
+      renderOverview(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderActivity(); renderAccount();
       if (isOwner()) renderSettings();
     }
 
@@ -326,8 +467,14 @@
       const gems = approved();
       $('#st-gems').textContent = gems.length;
       $('#st-eff').textContent = gems.length ? (gems.reduce((t, g) => t + eff(g), 0) / gems.length).toFixed(1) : '—';
-      $('#st-pending-label').textContent = isStaff() ? 'WAITING FOR REVIEW' : 'YOUR WAITING GAMES';
-      $('#st-pending').textContent = games.filter(g => g.status === 'pending' && (isStaff() || g.submitted_by === me.id)).length;
+      if (isLearning()) {
+        $('#st-pending-label').textContent = 'COURSES COMPLETED';
+        const done = trainingProg.filter(p => p.user_id === me.id && p.completed).length;
+        $('#st-pending').textContent = `${done}/${COURSES.length}`;
+      } else {
+        $('#st-pending-label').textContent = isStaff() ? 'WAITING FOR REVIEW' : 'YOUR WAITING GAMES';
+        $('#st-pending').textContent = games.filter(g => g.status === 'pending' && (isStaff() || g.submitted_by === me.id)).length;
+      }
       $('#st-deals').textContent = games.filter(g => g.contact_status === 'deal').length;
       const top = [...gems].sort((a, b) => eff(b) - eff(a)).slice(0, 6);
       $('#ov-top').replaceChildren(...top.map(g => el('li', {}, openBtn(g), el('small', {}, g.genre), el('span', { class: 'num' }, eff(g).toFixed(1)))));
@@ -439,9 +586,15 @@
           el('span', {}, el('small', {}, 'Updated'), el('b', {}, sinceText(t.days))),
           el('span', {}, el('small', {}, 'Growth 7d'), growthEl(r.growth_7d == null ? null : Number(r.growth_7d)))),
         t.why.length ? el('ul', { class: 'why' }, t.why.map(w => el('li', {}, w))) : '',
-        el('div', { class: 'row-btns' },
-          el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'ADD TO REVIEW ↗' : 'SUBMIT ↗'),
-          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'UNHIDE' : 'HIDE')))));
+        el('div', { class: 'row-btns' }, isScout()
+          ? [
+              el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'ADD TO REVIEW ↗' : 'SUBMIT ↗'),
+              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'UNHIDE' : 'HIDE'),
+            ]
+          : [
+              el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(r, t) }, 'PRACTICE IN TRIAL ↗'),
+              el('span', { class: 'hint' }, 'View-only (Learning)'),
+            ]))));
       $('#suggest-empty').hidden = list.length > 0;
       $('#suggest-empty').textContent = rbx.length ? 'No games match those filters.' : 'No Roblox data yet. The scan runs every 5 minutes, so check back shortly.';
     }
@@ -450,6 +603,224 @@
       ccu: r.playing || 0, visits: r.visits || 0, submitted_by: me.id,
       notes: `Found by the Roblox scan (takeover score ${t.score}).${t.why.length ? ' ' + t.why.join(', ') + '.' : ''}${r.creator_name ? ` Owner: ${r.creator_name}${r.creator_type === 'Group' ? ' (group)' : ''}.` : ''}`,
     }), 'Added. It\'s in Submissions waiting for review.');
+    const startTrialFromSuggestion = (r, t) => {
+      const tf = $('#trial-form');
+      tf.link.value = `https://www.roblox.com/games/${r.place_id}`;
+      tf.name.value = (r.name || '').slice(0, 120);
+      const genre = r.subgenre || r.genre || 'Other';
+      if (!$$('option', tf.genre).some(o => o.value === genre)) tf.genre.append(el('option', { value: genre }, genre));
+      tf.genre.value = genre;
+      tf.ccu.value = r.playing ?? '';
+      tf.visits.value = r.visits ?? '';
+      liveTrialEff();
+      location.hash = '#training';
+      setTimeout(() => tf.pitch.focus(), 100);
+      toast(`Loaded "${r.name}" into your trial form — write your pitch!`);
+    };
+
+    /* ---------- training, courses & trials (Learning role) ---------- */
+    const COURSES = [
+      {
+        id: 'eff-factor',
+        title: '1. Efficiency Factor & Hidden Gems',
+        summary: 'Learn how RUSHED spots high-potential games before anyone else.',
+        points: [
+          'Efficiency Factor = (Current CCU ÷ Total Visits) × 1,000.',
+          'Under 1.0 is low, 1.0–2.0 is promising, 2.0–5.0 is strong, and 5.0+ is an exceptional hidden gem.',
+          'A game with 400 CCU and 100K visits (eff 4.0) usually has much stronger retention & upside than a 400 CCU game with 20M visits (eff 0.02).'
+        ],
+        quiz: [
+          { q: 'A game has 500 CCU and 100,000 total visits. What is its Efficiency Factor?', opts: ['0.5', '5.0', '50.0'], ans: 1 },
+          { q: 'Which game is typically a stronger hidden gem?', opts: ['300 CCU with 15M visits', '300 CCU with 90K visits'], ans: 1 }
+        ]
+      },
+      {
+        id: 'takeover-signals',
+        title: '2. Spotting Acquirable Games',
+        summary: 'Identify owners who are actually open to selling or partnering.',
+        points: [
+          'Sweet-spot size: 50 to 5,000 CCU — big enough to prove demand, small enough for RUSHED to acquire and scale.',
+          'Look for 85%+ likes, a solo developer (often easier to reach than a huge studio), and 30–90+ days without updates.',
+          'Growing 7-day CCU with no recent updates means organic demand is carrying the game even while the dev is inactive.'
+        ],
+        quiz: [
+          { q: 'What is the ideal acquirable CCU sweet spot on the RUSHED dashboard?', opts: ['1–10 CCU', '50–5,000 CCU', '100,000+ CCU'], ans: 1 },
+          { q: 'Why is a high-like game with no update for 60+ days attractive?', opts: ['Players love the core loop and the dev may be ready to hand it off', 'It means the game is broken'], ans: 0 }
+        ]
+      },
+      {
+        id: 'outreach-rules',
+        title: '3. Dev Socials & Outreach Etiquette',
+        summary: 'How scouts find creators and keep outreach clean and professional.',
+        points: [
+          'Check the game page, linked Roblox group, and creator profile for Discord servers or X/Twitter accounts.',
+          'Keep your first message short, respectful, and specific to their game — never spam or share RUSHED internal numbers.',
+          'Once promoted to Scout, always check Hidden Gems / Outreach first so two scouts don\'t message the same dev twice.'
+        ],
+        quiz: [
+          { q: 'Before messaging a game owner as a Scout, what should you check first?', opts: ['If the game is already listed in Outreach on the dashboard', 'Message them 5 times so they see it'], ans: 0 },
+          { q: 'How should your first outreach message read?', opts: ['Short, polite, and tailored to their game', 'Copy-pasted wall of text with internal RUSHED data'], ans: 0 }
+        ]
+      },
+      {
+        id: 'team-standards',
+        title: '4. Dashboard & Team Rules',
+        summary: 'Confidentiality, accuracy, and graduating from Learning to Scout.',
+        points: [
+          'All dashboard games, outreach notes, and takeover leads stay strictly inside the RUSHED team.',
+          'Never submit duplicate games or fake stats — use Roblox links so live CCU/visits sync automatically.',
+          'Finish all 4 courses and get a Trial Pick marked Passed by Staff to show you\'re ready for the Scout role in Discord.'
+        ],
+        quiz: [
+          { q: 'Can you share RUSHED dashboard leads with friends outside the team?', opts: ['No — all dashboard data stays inside RUSHED', 'Yes, if they promise not to tell'], ans: 0 },
+          { q: 'How do you move from Learning to full Scout?', opts: ['Complete courses & trial picks, then staff assign your Scout role in Discord', 'Ask random players in Roblox'], ans: 0 }
+        ]
+      }
+    ];
+    let openCourseId = null;
+    const tf = $('#trial-form');
+    const liveTrialEff = () => {
+      const c = Number(tf.ccu.value), v = Number(tf.visits.value);
+      $('#trial-eff').textContent = v > 0 ? `Efficiency factor: ${((c / v) * 1000).toFixed(2)} · ${verdict((c / v) * 1000)}` : 'Efficiency factor: —';
+    };
+    tf.ccu.addEventListener('input', liveTrialEff); tf.visits.addEventListener('input', liveTrialEff);
+    let trialLookupFor = null;
+    tf.link.addEventListener('input', () => {
+      const id = placeId(tf.link.value), note = $('#trial-lookup-note');
+      if (!id || id === trialLookupFor) return;
+      trialLookupFor = id;
+      say(note, 'Looking it up on Roblox…');
+      (async () => {
+        for (let i = 0; i < 10 && trialLookupFor === id; i++) {
+          const { data, error } = await sb.rpc('roblox_lookup', { place: Number(id) });
+          if (trialLookupFor !== id) return;
+          if (error) return say(note, 'Fill the numbers in by hand.', true);
+          if (data && data.last_synced) {
+            if (!tf.name.value) tf.name.value = data.name || '';
+            const genre = data.subgenre || data.genre;
+            if (genre) { if (!$$('option', tf.genre).some(o => o.value === genre)) tf.genre.append(el('option', { value: genre }, genre)); if (!tf.genre.value) tf.genre.value = genre; }
+            tf.ccu.value = data.playing ?? ''; tf.visits.value = data.visits ?? '';
+            liveTrialEff();
+            return say(note, `Filled in from Roblox ✓ ${likeText(data)} likes, updated ${sinceText(daysSince(data.updated))}.`);
+          }
+          await new Promise(res => setTimeout(res, 1500));
+        }
+        if (trialLookupFor === id) say(note, 'Roblox is slow to answer. Fill the numbers in by hand.', true);
+      })();
+    });
+    tf.addEventListener('submit', e => {
+      e.preventDefault();
+      const msg = $('#trial-note');
+      const v = k => tf[k].value.trim();
+      const id = placeId(v('link'));
+      if (!id) return say(msg, 'Paste a valid Roblox game link or place ID.', true);
+      if (!v('name') || !v('genre')) return say(msg, 'Fill in the game name and genre.', true);
+      if (v('ccu') === '' || v('visits') === '' || Number(v('ccu')) < 0 || Number(v('visits')) < 0) return say(msg, 'Enter current CCU and total visits.', true);
+      if (v('pitch').length < 10) return say(msg, 'Write at least a sentence explaining why this game is a good pick.', true);
+      busy($('button[type=submit]', tf), async () => {
+        const ok = await run(sb.from('trial_submissions').insert({
+          user_id: me.id, link: id, name: v('name').slice(0, 120), genre: v('genre'),
+          ccu: Math.round(Number(v('ccu'))), visits: Math.round(Number(v('visits'))), pitch: v('pitch').slice(0, 2000),
+        }), 'Trial pick submitted for staff review!');
+        if (ok) { tf.reset(); trialLookupFor = null; say($('#trial-lookup-note'), ''); liveTrialEff(); say(msg, 'Submitted! Staff will review your trial pick soon.'); }
+      });
+    });
+
+    function renderTraining() {
+      const myProg = new Map(trainingProg.filter(p => p.user_id === me.id).map(p => [p.module_id, p]));
+      const doneCount = COURSES.filter(c => myProg.get(c.id)?.completed).length;
+      const myTrials = trials.filter(t => t.user_id === me.id);
+      const passedTrial = myTrials.some(t => t.status === 'passed');
+      const totalSteps = COURSES.length + 1;
+      const pct = Math.round(((doneCount + (passedTrial ? 1 : 0)) / totalSteps) * 100);
+      $('#train-summary-pill').textContent = `${doneCount} / ${COURSES.length} courses${passedTrial ? ' · Trial passed ✓' : ''}`;
+      $('#train-prog-bar').style.setProperty('--w', `${pct}%`);
+      $('#train-prog-text').textContent = doneCount === COURSES.length && passedTrial
+        ? 'All courses & trial passed! Ask staff in Discord for your Scout role.'
+        : `${pct}% complete — finish all ${COURSES.length} courses and pass 1 trial pick`;
+
+      $('#course-list').replaceChildren(...COURSES.map(c => {
+        const saved = myProg.get(c.id);
+        const done = !!(saved && saved.completed);
+        const open = openCourseId === c.id;
+        const card = el('article', { class: `course${done ? ' done' : ''}` },
+          el('div', { class: 'sub-top' },
+            pill(done ? 'approved' : 'learning', done ? `Completed (${saved.quiz_score}/${saved.quiz_total}) ✓` : 'Course'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { openCourseId = open ? null : c.id; renderTraining(); } }, open ? 'HIDE' : (done ? 'REVIEW' : 'START ↗'))),
+          el('h3', {}, c.title),
+          el('p', {}, c.summary));
+        if (open) {
+          const qForm = el('form', { class: 'quiz', novalidate: true });
+          const qNote = el('p', { class: 'note', role: 'status' });
+          c.quiz.forEach((item, qi) => {
+            qForm.append(el('div', { class: 'quiz-q' },
+              el('b', {}, `Q${qi + 1}. ${item.q}`),
+              ...item.opts.map((opt, oi) => el('label', { class: 'quiz-opt' },
+                el('input', { type: 'radio', name: `q${qi}`, value: String(oi), required: true }), opt))));
+          });
+          qForm.append(el('div', { class: 'row-btns' }, el('button', { type: 'submit', class: 'btn btn-ok btn-sm' }, done ? 'RETAKE QUIZ ✓' : 'CHECK ANSWERS ✓')), qNote);
+          qForm.addEventListener('submit', e => {
+            e.preventDefault();
+            let score = 0;
+            for (let qi = 0; qi < c.quiz.length; qi++) {
+              const pick = $(`input[name="q${qi}"]:checked`, qForm);
+              if (!pick) return say(qNote, 'Answer every question first.', true);
+              if (Number(pick.value) === c.quiz[qi].ans) score++;
+            }
+            if (score < c.quiz.length) return say(qNote, `You got ${score}/${c.quiz.length}. Review the notes above and try again!`, true);
+            busy($('button[type=submit]', qForm), async () => {
+              const ok = await run(sb.from('training_progress').upsert({
+                user_id: me.id, module_id: c.id, completed: true, quiz_score: score, quiz_total: c.quiz.length,
+                completed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+              }, { onConflict: 'user_id,module_id' }), `Completed "${c.title}"!`);
+              if (ok) { openCourseId = null; renderTraining(); }
+            });
+          });
+          card.append(el('div', { class: 'lesson-body' }, el('ul', {}, c.points.map(pt => el('li', {}, pt)))), qForm);
+        }
+        return card;
+      }));
+
+      $('#my-trials-count').textContent = `${myTrials.length} submitted`;
+      $('#my-trials').replaceChildren(...myTrials.map(t => el('article', { class: `sub ${t.status === 'passed' ? 'approved' : t.status === 'needs_work' ? 'rejected' : 'pending'}` },
+        el('div', { class: 'sub-top' }, pill(t.status, TRIAL_STATUS[t.status] || t.status), el('span', {}, ago(t.created_at))),
+        el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name, ' ↗')),
+        el('p', {}, `${t.genre} · ${fmt(t.ccu)} CCU · ${fmt(t.visits)} visits · eff ${eff(t).toFixed(1)}`),
+        el('p', {}, t.pitch),
+        t.feedback ? el('p', { class: 'notes' }, `Staff feedback (${nameOf(t.reviewed_by)}): ${t.feedback}`) : '')));
+      $('#my-trials-empty').hidden = myTrials.length > 0;
+
+      if (isStaff()) {
+        const learners = team.filter(m => m.role === 'learning' && m.status === 'approved');
+        $('#staff-trainees').replaceChildren(...(learners.length ? [
+          el('div', { class: 'cards' }, ...learners.map(m => {
+            const cDone = trainingProg.filter(p => p.user_id === m.id && p.completed).length;
+            const tPass = trials.filter(t => t.user_id === m.id && t.status === 'passed').length;
+            const ready = cDone >= COURSES.length && tPass > 0;
+            return el('div', { class: 'sub' },
+              el('div', { class: 'sub-top' },
+                el('span', { class: 'person' }, avatar(m.username, m.discord_avatar), el('b', {}, m.username)),
+                pill(ready ? 'approved' : 'learning', ready ? 'Ready for Scout ✓' : `${cDone}/${COURSES.length} courses`)),
+              el('p', {}, `Discord: ${m.discord || '—'} · ${tPass} passed trial${tPass === 1 ? '' : 's'}`));
+          }))
+        ] : []));
+
+        $('#staff-trials').replaceChildren(...trials.map(t => {
+          const fb = el('textarea', { rows: 2, maxlength: 800, placeholder: 'Feedback for trainee (optional)' }, t.feedback || '');
+          const grade = status => run(sb.from('trial_submissions').update({ status, feedback: fb.value.trim() || null }).eq('id', t.id), status === 'passed' ? 'Marked trial as Passed!' : 'Sent feedback.');
+          return el('article', { class: `sub ${t.status === 'passed' ? 'approved' : t.status === 'needs_work' ? 'rejected' : 'pending'}` },
+            el('div', { class: 'sub-top' }, pill(t.status, TRIAL_STATUS[t.status] || t.status), el('span', {}, `by ${nameOf(t.user_id)} · ${ago(t.created_at)}`)),
+            el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name, ' ↗')),
+            el('p', {}, `${t.genre} · ${fmt(t.ccu)} CCU · ${fmt(t.visits)} visits · eff ${eff(t).toFixed(1)}`),
+            el('p', {}, t.pitch),
+            fb,
+            el('div', { class: 'row-btns' },
+              el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => grade('passed') }, 'PASS TRIAL ✓'),
+              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => grade('needs_work') }, 'NEEDS WORK')));
+        }));
+        $('#staff-trials-empty').hidden = trials.length > 0;
+      }
+    }
     $('#scan-now').addEventListener('click', e => busy(e.currentTarget, async () => {
       const { error } = await sb.rpc('roblox_tick', { force_scan: true });
       if (error) return toast(friendly(error), true);
@@ -576,10 +947,10 @@
       const pending = team.filter(t => t.status === 'pending');
       if (isOwner()) {
         $('#pending-list').replaceChildren(...pending.map(t => {
-          const sel = el('select', { 'aria-label': `Role for ${t.username}` }, roleOptions('scout'));
+          const sel = el('select', { 'aria-label': `Role for ${t.username}` }, roleOptions('learning'));
           return el('div', { class: 'pending-row' },
-            el('span', { class: 'person' }, avatar(t.username), el('span', {}, el('b', {}, t.username), el('small', {}, `${emails.get(t.id) || ''} · signed up ${ago(t.created_at)}`))),
-            el('span', {}, el('small', { class: 'hint' }, 'Discord'), el('div', {}, t.discord || '—'), t.roblox ? el('small', { class: 'hint' }, `Roblox: ${t.roblox}`) : ''),
+            el('span', { class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username), el('small', {}, `${emails.get(t.id) || '(Discord)'} · signed up ${ago(t.created_at)}`))),
+            el('span', {}, el('small', { class: 'hint' }, 'Discord'), el('div', {}, t.discord ? `${t.discord}${t.discord_id ? ' ✓' : ''}` : '—'), t.roblox ? el('small', { class: 'hint' }, `Roblox: ${t.roblox}`) : ''),
             el('span', { class: 'row-btns' }, sel,
               el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => run(sb.from('profiles').update({ status: 'approved', role: sel.value }).eq('id', t.id), `${t.username} is verified.`) }, 'VERIFY ✓'),
               el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => confirm(`Decline ${t.username}'s account?`) && run(sb.from('profiles').update({ status: 'rejected' }).eq('id', t.id), 'Declined.') }, 'DECLINE')));
@@ -591,12 +962,12 @@
       $('#team-rows').replaceChildren(...shown.map(t => {
         const edit = canEditMember(t);
         return el('div', { class: 'tr', role: 'row' },
-          el('span', { role: 'cell', class: 'person' }, avatar(t.username), el('span', {}, el('b', {}, t.username, t.id === me.id ? ' (you)' : ''), isOwner() ? el('small', {}, emails.get(t.id) || '') : '')),
-          el('span', { role: 'cell', 'data-label': 'Discord' }, t.discord || '—'),
+          el('span', { role: 'cell', class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username, t.id === me.id ? ' (you)' : ''), isOwner() ? el('small', {}, emails.get(t.id) || '') : '')),
+          el('span', { role: 'cell', 'data-label': 'Discord' }, t.discord ? `${t.discord}${t.discord_id ? ' ✓' : ''}` : '—'),
           el('span', { role: 'cell', 'data-label': 'Roblox' }, t.roblox || '—'),
           el('span', { role: 'cell', 'data-label': 'Role' }, edit
             ? el('select', { 'aria-label': `Role for ${t.username}`, onchange: e => run(sb.from('profiles').update({ role: e.target.value }).eq('id', t.id), 'Role updated.') }, roleOptions(t.role))
-            : pill(OWNER.includes(t.role) ? 'owner' : '', ROLES[t.role])),
+            : pill(OWNER.includes(t.role) ? 'owner' : t.role === 'learning' ? 'learning' : '', ROLES[t.role] || t.role)),
           el('span', { role: 'cell', 'data-label': 'Status' }, edit
             ? el('select', { 'aria-label': `Access for ${t.username}`, onchange: e => run(sb.from('profiles').update({ status: e.target.value }).eq('id', t.id), 'Access updated.') },
               [['approved', 'Active'], ['suspended', 'Paused'], ['rejected', 'Declined']].map(([k, l]) => el('option', { value: k, selected: t.status === k }, l)))
@@ -610,11 +981,33 @@
     /* ---------- account ---------- */
     function renderAccount() {
       const f = $('#profile-form');
-      if (document.activeElement && f.contains(document.activeElement)) return;
-      f.username.value = me.username; f.discord.value = me.discord || ''; f.roblox.value = me.roblox || '';
-      $('#acc-email').textContent = user.email;
-      $('#password-form').email.value = user.email;
+      if (!document.activeElement || !f.contains(document.activeElement)) {
+        f.username.value = me.username; f.discord.value = me.discord || ''; f.roblox.value = me.roblox || '';
+      }
+      $('#acc-email').textContent = user.email || 'Discord account';
+      $('#password-form').email.value = user.email || '';
+      paintBotDot($('#acc-bot-dot'), botStatus);
+      const linked = !!me.discord_id;
+      $('#acc-link-discord').hidden = linked;
+      $('#acc-bot-code').hidden = linked;
+      $('#acc-sync-now').hidden = !linked;
+      $('#acc-discord-status').textContent = linked
+        ? `Linked to ${me.discord || me.discord_id} (ID: ${me.discord_id})${me.discord_synced_at ? ` · last synced ${ago(me.discord_synced_at)}` : ''}.${me.discord_sync_note ? ' ' + me.discord_sync_note : ''}`
+        : 'Not linked yet. Connect your Discord account so your RUSHED server role (Learning, Scout, Scout Lead, etc.) stays synced automatically.';
     }
+    $('#acc-link-discord').addEventListener('click', e => linkDiscordIdentity(e.currentTarget, $('#acc-discord-note')));
+    $('#acc-bot-code').addEventListener('click', e => showLinkCode(e.currentTarget, $('#acc-code-out'), $('#acc-discord-note')));
+    $('#acc-sync-now').addEventListener('click', e => triggerDiscordSync(e.currentTarget, $('#acc-discord-note'), async () => {
+      const prevRole = me.role, prevSync = me.discord_synced_at;
+      await loadAll();
+      if (me.status !== 'approved') { await route((await sb.auth.getSession()).data.session); return true; }
+      renderAll();
+      if (me.discord_synced_at !== prevSync || me.role !== prevRole) {
+        say($('#acc-discord-note'), `Synced! Current role: ${ROLES[me.role] || me.role}.`);
+        return true;
+      }
+      return false;
+    }));
     $('#profile-form').addEventListener('submit', e => {
       e.preventDefault();
       const f = e.currentTarget, msg = $('#profile-note');
@@ -647,7 +1040,42 @@
       const f = $('#settings-form');
       ['signup', 'submit', 'review', 'deal'].forEach(k => { f['n_' + k].checked = data['notify_' + k]; });
       $('#hook-state').textContent = data.webhook_set ? 'WEBHOOK CONNECTED ✓' : 'NO WEBHOOK YET';
+      const df = $('#discord-sync-form');
+      if (df) {
+        const dot = $('#settings-bot-dot');
+        dot.classList.toggle('on', !!data.bot_online);
+        dot.textContent = data.bot_online ? `Bot online · ${ago(data.bot_last_seen)}` : (data.bot_last_seen ? `Bot offline · last seen ${ago(data.bot_last_seen)}` : 'Bot not connected yet');
+        df.guild_id.value = data.discord_guild_id || CFG.discordGuildId || '1573726328954294395';
+        const map = data.discord_role_map || {};
+        ['founder', 'co_founder', 'management', 'scout_lead', 'scout', 'learning'].forEach(k => {
+          if (df['role_' + k]) df['role_' + k].value = map[k] || '';
+        });
+        df.auto_approve.checked = data.discord_auto_approve !== false;
+        df.auto_pause.checked = data.discord_auto_pause !== false;
+      }
     }
+    $('#discord-sync-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const df = e.currentTarget, msg = $('#discord-sync-note');
+      const guild_id = df.guild_id.value.trim();
+      if (!/^\d{17,22}$/.test(guild_id)) return say(msg, 'Server ID must be a 17–22 digit Discord ID.', true);
+      const role_map = {};
+      for (const k of ['founder', 'co_founder', 'management', 'scout_lead', 'scout', 'learning']) {
+        const v = df['role_' + k].value.trim();
+        if (v) {
+          if (!/^\d{17,22}$/.test(v)) return say(msg, `${ROLES[k]} Role ID must be a 17–22 digit Discord Role ID (or leave blank to auto-match by name).`, true);
+          role_map[k] = v;
+        }
+      }
+      busy($('button[type=submit]', df), async () => {
+        const { error } = await sb.rpc('save_discord_sync_settings', {
+          guild_id, role_map, auto_approve: df.auto_approve.checked, auto_pause: df.auto_pause.checked,
+        });
+        if (error) return say(msg, friendly(error), true);
+        settingsLoaded = false; await renderSettings();
+        say(msg, 'Saved! The Discord bot picks up these settings automatically.');
+      });
+    });
     const saveSettings = async (webhook, okText) => {
       const f = $('#settings-form'), msg = $('#settings-note');
       const { error } = await sb.rpc('save_settings', { webhook, n_signup: f.n_signup.checked, n_submit: f.n_submit.checked, n_review: f.n_review.checked, n_deal: f.n_deal.checked });
@@ -766,25 +1194,29 @@
         g.review_comment ? el('p', { class: 'notes' }, `“${g.review_comment}”, ${nameOf(g.reviewed_by)}`) : '',
       ];
 
-      // update stats (everyone)
-      const sForm = el('form', { class: 'inline', novalidate: true },
-        el('label', {}, 'Current CCU', el('input', { name: 'ccu', type: 'number', min: 0, value: g.ccu, required: true })),
-        el('label', {}, 'Total visits', el('input', { name: 'visits', type: 'number', min: 0, value: g.visits, required: true })),
-        el('button', { class: 'btn btn-red', type: 'submit' }, 'ADD SNAPSHOT'));
-      const sNote = el('p', { class: 'note', role: 'status' });
-      sForm.addEventListener('submit', e => {
-        e.preventDefault();
-        const c = Number(sForm.ccu.value), v = Number(sForm.visits.value);
-        if (sForm.ccu.value === '' || sForm.visits.value === '' || c < 0 || v < 0) return say(sNote, 'Enter the CCU and visits from the Roblox page.', true);
-        busy($('button', sForm), async () => { if (await run(sb.from('game_stats').insert({ game_id: g.id, ccu: Math.round(c), visits: Math.round(v), recorded_by: me.id }), 'Stats updated.')) reopen(); });
-      });
-      sections.push(el('section', { class: 'dlg-sec' }, el('h3', {}, 'Add stats by hand'), el('p', { class: 'muted' }, 'Not needed for linked games, but you can add a snapshot any time. Each one adds a point to the charts.'), sForm, sNote));
+      // update stats (scouts & above only — Learning is view-only)
+      if (isScout()) {
+        const sForm = el('form', { class: 'inline', novalidate: true },
+          el('label', {}, 'Current CCU', el('input', { name: 'ccu', type: 'number', min: 0, value: g.ccu, required: true })),
+          el('label', {}, 'Total visits', el('input', { name: 'visits', type: 'number', min: 0, value: g.visits, required: true })),
+          el('button', { class: 'btn btn-red', type: 'submit' }, 'ADD SNAPSHOT'));
+        const sNote = el('p', { class: 'note', role: 'status' });
+        sForm.addEventListener('submit', e => {
+          e.preventDefault();
+          const c = Number(sForm.ccu.value), v = Number(sForm.visits.value);
+          if (sForm.ccu.value === '' || sForm.visits.value === '' || c < 0 || v < 0) return say(sNote, 'Enter the CCU and visits from the Roblox page.', true);
+          busy($('button', sForm), async () => { if (await run(sb.from('game_stats').insert({ game_id: g.id, ccu: Math.round(c), visits: Math.round(v), recorded_by: me.id }), 'Stats updated.')) reopen(); });
+        });
+        sections.push(el('section', { class: 'dlg-sec' }, el('h3', {}, 'Add stats by hand'), el('p', { class: 'muted' }, 'Not needed for linked games, but you can add a snapshot any time. Each one adds a point to the charts.'), sForm, sNote));
+      }
 
-      // outreach (approved games)
+      // outreach (approved games — editable by scouts & above, read-only for learning)
       if (g.status === 'approved') {
         sections.push(el('section', { class: 'dlg-sec' }, el('h3', {}, 'Outreach'),
-          el('div', { class: 'inline' }, el('label', {}, 'Status', contactSelect(g, 'Outreach status')),
-            el('p', { class: 'muted' }, g.contacted_by ? `Last changed by ${nameOf(g.contacted_by)} ${ago(g.contacted_at)}` : 'Nobody has reached out yet.'))));
+          isScout()
+            ? el('div', { class: 'inline' }, el('label', {}, 'Status', contactSelect(g, 'Outreach status')),
+                el('p', { class: 'muted' }, g.contacted_by ? `Last changed by ${nameOf(g.contacted_by)} ${ago(g.contacted_at)}` : 'Nobody has reached out yet.'))
+            : el('p', { class: 'muted' }, `Status: ${CONTACT[g.contact_status] || g.contact_status}${g.contacted_by ? ` · updated by ${nameOf(g.contacted_by)} ${ago(g.contacted_at)}` : ''}`)));
       }
 
       // review (staff)

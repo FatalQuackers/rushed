@@ -29,7 +29,7 @@
           <li><b>Filters</b> Narrow it down by genre, minimum CCU or growth rate to hit your niche.</li>
         </ul>
       </div>
-      <p class="auth-foot">Scout role required · <a href="../">rushed main site ↗</a></p>
+      <p class="auth-foot">Learning or Scout role required · <a href="../">rushed main site ↗</a></p>
     </aside>
 
     <main class="auth-main">
@@ -40,6 +40,12 @@
       <form class="card" id="login-form" novalidate>
         <span class="eyebrow">SIGN IN</span>
         <h2>Welcome back, scout.</h2>
+        <button class="btn btn-discord" type="button" id="discord-login-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028ZM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z"/></svg>
+          SIGN IN WITH DISCORD ↗
+        </button>
+        <p class="hint">Links your account &amp; syncs your RUSHED Discord server role (Learning, Scout, etc.).</p>
+        <div class="or-sep">or sign in with email</div>
         <label>Email<input name="email" type="email" autocomplete="email" required></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <button class="btn btn-red" type="submit">SIGN IN ↗</button>
@@ -69,12 +75,26 @@
       <div class="card" id="pending-view" hidden>
         <span class="eyebrow" id="pending-eyebrow">WAITING FOR VERIFICATION</span>
         <h2 id="pending-title">You're almost in.</h2>
+        <div class="discord-box" id="pending-discord-box">
+          <div class="d-head">
+            <b id="pending-discord-title">Discord role sync</b>
+            <span class="bot-dot" id="pending-bot-dot">Checking bot…</span>
+          </div>
+          <p class="muted small" id="pending-sync-note">Link your Discord account to automatically get your role from the RUSHED Discord server (Learning, Scout, Scout Lead, etc.).</p>
+          <div id="pending-code-out" hidden></div>
+          <div class="row-btns">
+            <button class="btn btn-discord btn-sm" type="button" id="pending-link-discord">LINK DISCORD ↗</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="pending-bot-code">LINK WITH /link CODE</button>
+            <button class="btn btn-red btn-sm" type="button" id="pending-sync-now" hidden>SYNC ROLE NOW ↻</button>
+          </div>
+          <p class="note" id="pending-discord-err" role="status"></p>
+        </div>
         <div id="pending-body">
-          <p>Your account was created, but an owner has to verify it before you can open the dashboard.</p>
+          <p class="muted small">Don't have a Discord role yet? An owner can also verify you manually:</p>
           <ol class="steps">
             <li>Open a ticket in <a id="ticket-link" target="_blank" rel="noopener noreferrer">#🎫│d-access</a> on the RUSHED Discord.</li>
-            <li>Share the email you signed up with: <b id="pending-email"></b></li>
-            <li>Once an owner verifies you, refresh this page and you're in.</li>
+            <li>Share your account email: <b id="pending-email"></b></li>
+            <li>Once verified or given a role in Discord, refresh this page.</li>
           </ol>
         </div>
         <div class="row-btns"><button class="btn btn-red" type="button" id="pending-refresh">CHECK AGAIN ↻</button><button class="btn btn-ghost" type="button" data-signout>SIGN OUT</button></div>
@@ -88,11 +108,12 @@
       <a class="logo" href="../" title="RUSHED main site"><span class="logo-mark">R</span><span>RUSHED<b>.</b><small>SCOUTING</small></span></a>
       <nav class="side-nav" aria-label="Dashboard">
         <a href="#overview" data-view="overview"><i>◎</i>Overview</a>
+        <a href="#training" data-view="training"><i>◈</i>Training &amp; Trials <span class="badge" id="badge-training" hidden></span></a>
         <a href="#gems" data-view="gems"><i>◆</i>Hidden gems</a>
         <a href="#suggestions" data-view="suggestions"><i>✦</i>Suggestions</a>
-        <a href="#submit" data-view="submit"><i>＋</i>Submit a game</a>
-        <a href="#submissions" data-view="submissions"><i>☰</i>Submissions <span class="badge" id="badge-subs" hidden></span></a>
-        <a href="#outreach" data-view="outreach"><i>✉</i>Outreach</a>
+        <a href="#submit" data-view="submit" data-scout><i>＋</i>Submit a game</a>
+        <a href="#submissions" data-view="submissions" data-scout><i>☰</i>Submissions <span class="badge" id="badge-subs" hidden></span></a>
+        <a href="#outreach" data-view="outreach" data-scout><i>✉</i>Outreach</a>
         <a href="#leaderboard" data-view="leaderboard"><i>▲</i>Leaderboard</a>
         <a href="#team" data-view="team"><i>☺</i>Team <span class="badge" id="badge-team" hidden></span></a>
         <a href="#activity" data-view="activity" data-staff><i>⟲</i>Activity</a>
@@ -117,7 +138,15 @@
       <!-- Overview -->
       <section class="view" id="view-overview" aria-labelledby="h-overview">
         <header class="view-head"><div><span class="eyebrow">OVERVIEW</span><h1 id="h-overview">Hey <span id="hello-name"></span>.</h1></div>
-          <a class="btn btn-red" href="#submit">SUBMIT A GAME ↗</a></header>
+          <a class="btn btn-red" href="#submit" data-scout>SUBMIT A GAME ↗</a>
+          <a class="btn btn-discord" href="#training" id="ov-training-cta" hidden>OPEN TRAINING &amp; TRIALS ↗</a></header>
+        <div class="banner" id="learning-banner" hidden>
+          <div>
+            <b>Learning Mode (View-Only + Courses &amp; Trials)</b>
+            <p>You can explore Hidden Gems and Suggestions in view-only mode. Complete your scouting courses and submit a trial pick to earn the Scout role in Discord!</p>
+          </div>
+          <a class="btn btn-discord btn-sm" href="#training">START COURSES ↗</a>
+        </div>
         <div class="stats">
           <div class="stat"><span>APPROVED GEMS</span><b id="st-gems">0</b></div>
           <div class="stat"><span>AVG EFFICIENCY</span><b id="st-eff">—</b><small>CCU per 1K visits</small></div>
@@ -131,6 +160,47 @@
         <div class="grid-2">
           <div class="box"><div class="box-head"><b>Your watchlist</b><span class="hint">★ a game to save it</span></div><ul class="rank" id="ov-watch"></ul><p class="empty" id="ov-watch-empty">Nothing saved yet.</p></div>
           <div class="box"><div class="box-head"><b>Latest activity</b></div><ul class="feed" id="ov-feed"></ul><p class="empty" id="ov-feed-empty">Nothing yet.</p></div>
+        </div>
+      </section>
+
+      <!-- Training & Trials (Learning role + Staff review) -->
+      <section class="view" id="view-training" hidden aria-labelledby="h-train">
+        <header class="view-head">
+          <div><span class="eyebrow">TRAINING &amp; TRIALS</span><h1 id="h-train">Scout academy.</h1></div>
+          <span class="pill learning" id="train-summary-pill">0 / 4 courses</span>
+        </header>
+        <div class="box">
+          <div class="box-head"><b>Your progress</b><span class="hint" id="train-prog-text">Complete all 4 courses and pass a scouting trial</span></div>
+          <div class="prog-bar"><i id="train-prog-bar" style="--w:0%"></i></div>
+        </div>
+        <div class="course-grid" id="course-list"></div>
+        <div class="grid-2">
+          <form class="box form" id="trial-form" novalidate>
+            <div class="box-head"><b>Submit a scouting trial</b><span class="hint">Practice pick graded by staff</span></div>
+            <p class="muted small">Find a real high-potential Roblox game (50–5,000 CCU, strong efficiency) and pitch why RUSHED should scout it. Trials don't touch the live board.</p>
+            <label>Roblox link or place ID<input name="link" required placeholder="https://www.roblox.com/games/…"><span class="note" id="trial-lookup-note" role="status"></span></label>
+            <div class="form-grid">
+              <label>Game name<input name="name" required maxlength="120"></label>
+              <label>Genre<select name="genre" class="genre-select" required></select></label>
+              <label>Current CCU<input name="ccu" type="number" min="0" required></label>
+              <label>Total visits<input name="visits" type="number" min="0" required></label>
+            </div>
+            <p class="live-eff" id="trial-eff" aria-live="polite">Efficiency factor: —</p>
+            <label>Why is this a strong takeover target?<textarea name="pitch" rows="3" minlength="10" maxlength="2000" required placeholder="Mention efficiency factor, likes, last update date, solo/group dev, and growth potential."></textarea></label>
+            <div class="row-btns"><button class="btn btn-discord" type="submit">SUBMIT TRIAL PICK ↗</button></div>
+            <p class="note" id="trial-note" role="status"></p>
+          </form>
+          <div class="box">
+            <div class="box-head"><b>Your trial submissions</b><span class="hint" id="my-trials-count"></span></div>
+            <div class="cards" id="my-trials"></div>
+            <p class="empty" id="my-trials-empty">No trial picks submitted yet. Try your first one on the left!</p>
+          </div>
+        </div>
+        <div class="box" id="staff-training-box" data-staff>
+          <div class="box-head"><b>Staff review · Trainee progress &amp; trials</b><span class="hint">Grade trial picks and see who is ready for the Scout role in Discord</span></div>
+          <div id="staff-trainees"></div>
+          <div class="cards" id="staff-trials"></div>
+          <p class="empty" id="staff-trials-empty">No trial submissions to review yet.</p>
         </div>
       </section>
 
@@ -256,6 +326,25 @@
       <!-- Settings -->
       <section class="view" id="view-settings" hidden aria-labelledby="h-set">
         <header class="view-head"><div><span class="eyebrow">SETTINGS</span><h1 id="h-set">Owner settings.</h1></div></header>
+        <form class="box form" id="discord-sync-form" novalidate>
+          <div class="box-head"><b>Discord Bot &amp; Server Role Sync</b><span class="bot-dot" id="settings-bot-dot">Bot offline</span></div>
+          <p class="muted">Members who sign in with Discord (or link via <code>/link</code>) automatically get the matching dashboard role from your RUSHED Discord server. Paste Role IDs below for exact matching, or leave any blank to auto-match by role name (e.g. <code>Learning</code>, <code>Scout</code>).</p>
+          <label>RUSHED Discord Server ID<input name="guild_id" required pattern="\d{17,22}" placeholder="1573726328954294395"></label>
+          <div class="form-grid">
+            <label>Founder Role ID <span class="opt">(optional)</span><input name="role_founder" placeholder="Auto-matches 'Founder'"></label>
+            <label>Co-Founder Role ID <span class="opt">(optional)</span><input name="role_co_founder" placeholder="Auto-matches 'Co-Founder'"></label>
+            <label>Management Role ID <span class="opt">(optional)</span><input name="role_management" placeholder="Auto-matches 'Management'"></label>
+            <label>Scout Lead Role ID <span class="opt">(optional)</span><input name="role_scout_lead" placeholder="Auto-matches 'Scout Lead'"></label>
+            <label>Scout Role ID <span class="opt">(optional)</span><input name="role_scout" placeholder="Auto-matches 'Scout'"></label>
+            <label>Learning Role ID <span class="opt">(optional)</span><input name="role_learning" placeholder="Auto-matches 'Learning'"></label>
+          </div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" name="auto_approve" checked> Auto-approve members with a mapped Discord role</label>
+            <label class="check"><input type="checkbox" name="auto_pause" checked> Pause access if they lose all mapped roles or leave the server</label>
+          </div>
+          <div class="row-btns"><button class="btn btn-discord" type="submit">SAVE ROLE SYNC ↗</button></div>
+          <p class="note" id="discord-sync-note" role="status"></p>
+        </form>
         <form class="box form" id="settings-form" novalidate>
           <div class="box-head"><b>Discord notifications</b><span class="hint" id="hook-state"></span></div>
           <p class="muted">Paste a channel webhook (Discord → channel settings → Integrations → Webhooks → Copy URL). It's stored privately in the database. Nobody can read it back from the website.</p>
@@ -281,6 +370,17 @@
       <!-- Account -->
       <section class="view" id="view-account" hidden aria-labelledby="h-acc">
         <header class="view-head"><div><span class="eyebrow">MY ACCOUNT</span><h1 id="h-acc">Your profile.</h1></div></header>
+        <div class="box" id="account-discord-box">
+          <div class="box-head"><b>Discord account &amp; role sync</b><span class="bot-dot" id="acc-bot-dot">Checking bot…</span></div>
+          <p class="muted small" id="acc-discord-status">Link your Discord account so your RUSHED server roles (Learning, Scout, Scout Lead, etc.) stay synced automatically.</p>
+          <div id="acc-code-out" hidden></div>
+          <div class="row-btns">
+            <button class="btn btn-discord btn-sm" type="button" id="acc-link-discord">LINK DISCORD ↗</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="acc-bot-code">LINK WITH /link CODE</button>
+            <button class="btn btn-red btn-sm" type="button" id="acc-sync-now" hidden>SYNC ROLE NOW ↻</button>
+          </div>
+          <p class="note" id="acc-discord-note" role="status"></p>
+        </div>
         <div class="grid-2">
           <form class="box form" id="profile-form" novalidate>
             <div class="box-head"><b>Profile</b><span class="hint" id="acc-email"></span></div>

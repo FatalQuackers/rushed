@@ -14,11 +14,18 @@ Run `npm ci` followed by `npm run build`. The finished website is written to `di
 
 Anyone can create an account, but new accounts can't see anything until an **owner (Founder or Co-Founder) verifies them** in *Dashboard → Team*. The database itself enforces this, so it can't be bypassed from the browser.
 
-Roles: Founder, Co-Founder, Management, Scout Lead, Scout.
+Roles: Founder, Co-Founder, Management, Scout Lead, Scout, Learning.
 
 - **Owners** (Founder, Co-Founder) verify sign-ups, change roles, pause access and edit the Discord settings. Only the Founder can give or take away owner roles.
-- **Staff** (owners, Management, Scout Lead) review submitted games.
+- **Staff** (owners, Management, Scout Lead) review submitted games and grade scouting trials.
 - **Scouts** submit games, update stats, track outreach and use the watchlist.
+- **Learning** gets view-only scouting access plus **Training & Trials** (interactive courses, quizzes, and practice trial picks graded by staff).
+
+### Discord sign-in & automatic server role sync
+
+Members can click **Sign in with Discord** on the dashboard (or link an existing account in *My Account* via Discord OAuth or `/link CODE`). The included Discord bot in [`bot/`](bot/README.md) watches the RUSHED Discord server (`1573726328954294395`), automatically approves members who hold a mapped role (such as `Learning` or `Scout`), keeps their dashboard role in sync when roles change, and pauses access if they lose their role or leave the server.
+
+See [`bot/README.md`](bot/README.md) for the step-by-step **Bot-Hosting.net + GitHub + Supabase** connection guide.
 
 ### One-time setup (about 10 minutes)
 
