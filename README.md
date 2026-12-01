@@ -40,4 +40,21 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
      DISCORD_BOT_TOKEN=your_bot_token_here
      SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key_here
      ```
-   - Click **Start**. The bot installs dependencies, connects to Supabase, registers `/link`, `/sync`, `/dashboard`, and `/sync-all`, and shows **Bot online** in **Dashboard → Settings**.
+   - Click **Start**. The bot installs dependencies, connects to Supabase, registers all 11 slash commands, and shows **Bot online** in **Dashboard → Settings**.
+
+## Commands
+
+**Dashboard & Role Sync**
+- `/link <code>` — Link your Discord account to your RUSHED dashboard profile
+- `/sync` — Re-sync your Discord server role to the dashboard right now
+- `/dashboard` — Check your dashboard role/status and get the link
+- `/sync-all` — Sync every linked member in the server (Staff/Admin)
+
+**Roblox Scouting**
+- `/game <link or place ID>` — Full Roblox game info, Efficiency Factor, likes, update age & dashboard match check
+- `/group <link or group ID>` — Roblox group details, owner, member count & public links
+- `/groupgames <link or group ID>` — Public games owned by a Roblox group ranked by CCU & Efficiency
+- `/socials <username, ID, profile or game link>` — Find public social links & owned groups on a Roblox profile
+- `/track <link or place ID> [channel]` — Track a Roblox game for updates & major CCU swings
+- `/tracked` — View all tracked games with live CCU & changes
+- `/untrack <link, place ID, or name>` — Stop tracking a Roblox game

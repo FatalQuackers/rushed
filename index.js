@@ -1,11 +1,12 @@
-// RUSHED Discord Bot — links Discord accounts to the Scouting Dashboard
-// and syncs roles automatically from the official RUSHED Discord server.
+// RUSHED Discord Bot — Dashboard Role Sync + Roblox Scouting Commands
 import 'dotenv/config';
 import { config as loadEnv } from 'dotenv';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   Client,
+  EmbedBuilder,
   GatewayIntentBits,
   PermissionFlagsBits,
   REST,
@@ -13,6 +14,19 @@ import {
   SlashCommandBuilder,
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
+import {
+  calcEff,
+  daysAgoText,
+  effVerdict,
+  extractLinksFromText,
+  extractPlaceId,
+  fmtNum,
+  getGameByInput,
+  getGamesByUniverses,
+  getGroupGames,
+  getGroupInfo,
+  getUserSocials,
+} from './roblox.js';
 
 // Also load bot/.env when launched from the repository root (e.g. Bot-Hosting.net)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -287,8 +301,99 @@ async function sendHeartbeat() {
   if (error) console.warn('[RUSHED Bot] Heartbeat failed:', error.message);
 }
 
+// ---------- Tracked Roblox games store (local JSON, ignored by git) ----------
+const TRACK_FILE = join(__dirname, 'tracked-games.json');
+
+function loadTracked() {
+  try {
+    if (!existsSync(TRACK_FILE)) return [];
+    const parsed = JSON.parse(readFileSync(TRACK_FILE, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTracked(list) {
+  try {
+    writeFileSync(TRACK_FILE, JSON.stringify(list, null, 2));
+  } catch (err) {
+    console.warn('[RUSHED Bot] Could not save tracked-games.json:', err.message);
+  }
+}
+
+async function pollTrackedGames() {
+  const list = loadTracked();
+  if (!list.length) return;
+  try {
+    const fresh = await getGamesByUniverses(list.map(t => t.universeId));
+    const byUid = new Map(fresh.map(g => [g.universeId, g]));
+    let changed = false;
+
+    for (const item of list) {
+      const g = byUid.get(item.universeId);
+      if (!g) continue;
+      const alerts = [];
+
+      if (item.lastUpdated && g.updated && g.updated !== item.lastUpdated) {
+        alerts.push(`Game was updated on Roblox (${daysAgoText(g.updated)}).`);
+      }
+      const prevCcu = Number(item.lastCcu) || 0;
+      const diff = g.ccu - prevCcu;
+      if (prevCcu >= 20 && Math.abs(diff) >= 25 && Math.abs(diff) / prevCcu >= 0.25) {
+        const pct = Math.round((diff / prevCcu) * 100);
+        alerts.push(
+          diff > 0
+            ? `CCU jumped **+${pct}%** (${fmtNum(prevCcu)} → **${fmtNum(g.ccu)}**)`
+            : `CCU dropped **${pct}%** (${fmtNum(prevCcu)} → **${fmtNum(g.ccu)}**)`
+        );
+      } else if (g.ccu > (Number(item.peakCcu) || 0) && g.ccu - (Number(item.peakCcu) || 0) >= 50) {
+        alerts.push(`New tracked peak CCU: **${fmtNum(g.ccu)}**!`);
+      }
+
+      if (alerts.length && item.channelId) {
+        try {
+          const ch = await client.channels.fetch(item.channelId);
+          if (ch && ch.isTextBased()) {
+            const eff = calcEff(g.ccu, g.visits);
+            const emb = new EmbedBuilder()
+              .setColor(diff >= 0 ? 0x2fb46c : 0xf34b3f)
+              .setTitle(`Tracked Update · ${g.name}`)
+              .setURL(g.url)
+              .setDescription(alerts.join('\n'))
+              .addFields(
+                { name: 'CCU', value: fmtNum(g.ccu), inline: true },
+                { name: 'Visits', value: fmtNum(g.visits), inline: true },
+                { name: 'Efficiency', value: eff.toFixed(2), inline: true }
+              )
+              .setFooter({ text: 'RUSHED Game Tracker' })
+              .setTimestamp();
+            if (g.iconUrl) emb.setThumbnail(g.iconUrl);
+            await ch.send({ embeds: [emb] });
+          }
+        } catch (err) {
+          console.warn(`[RUSHED Bot] Could not post tracker alert to ${item.channelId}:`, err.message);
+        }
+      }
+
+      item.name = g.name;
+      item.lastCcu = g.ccu;
+      item.lastVisits = g.visits;
+      item.peakCcu = Math.max(Number(item.peakCcu) || 0, g.ccu);
+      item.lastUpdated = g.updated || item.lastUpdated;
+      item.lastCheckedAt = new Date().toISOString();
+      changed = true;
+    }
+
+    if (changed) saveTracked(list);
+  } catch (err) {
+    console.warn('[RUSHED Bot] Tracked games poll failed:', err.message);
+  }
+}
+
 // ---------- Slash commands ----------
 const commands = [
+  // Dashboard role-sync commands
   new SlashCommandBuilder()
     .setName('link')
     .setDescription('Link your Discord account to your RUSHED Scouting Dashboard account')
@@ -308,6 +413,53 @@ const commands = [
     .setName('sync-all')
     .setDescription('Sync every linked member in the RUSHED Discord server (Staff/Admin)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+
+  // Roblox scouting commands
+  new SlashCommandBuilder()
+    .setName('game')
+    .setDescription('Get Roblox game information.')
+    .addStringOption(opt =>
+      opt.setName('game').setDescription('Roblox game link or Place ID').setRequired(true)
+    ),
+  new SlashCommandBuilder()
+    .setName('group')
+    .setDescription('Get Roblox group information.')
+    .addStringOption(opt =>
+      opt.setName('group').setDescription('Roblox group link or Group ID').setRequired(true)
+    ),
+  new SlashCommandBuilder()
+    .setName('groupgames')
+    .setDescription('Find public games owned by a Roblox group.')
+    .addStringOption(opt =>
+      opt.setName('group').setDescription('Roblox group link or Group ID').setRequired(true)
+    ),
+  new SlashCommandBuilder()
+    .setName('socials')
+    .setDescription('Find public links on a Roblox profile.')
+    .addStringOption(opt =>
+      opt
+        .setName('user')
+        .setDescription('Roblox username, User ID, profile link, or game link')
+        .setRequired(true)
+    ),
+  new SlashCommandBuilder()
+    .setName('track')
+    .setDescription('Start tracking a Roblox game.')
+    .addStringOption(opt =>
+      opt.setName('game').setDescription('Roblox game link or Place ID').setRequired(true)
+    )
+    .addChannelOption(opt =>
+      opt.setName('channel').setDescription('Channel for CCU/update alerts (defaults to here)')
+    ),
+  new SlashCommandBuilder()
+    .setName('tracked')
+    .setDescription('View tracked games.'),
+  new SlashCommandBuilder()
+    .setName('untrack')
+    .setDescription('Stop tracking a Roblox game.')
+    .addStringOption(opt =>
+      opt.setName('game').setDescription('Roblox game link, Place ID, or game name').setRequired(true)
+    ),
 ].map(c => c.toJSON());
 
 async function registerCommands(guildId) {
@@ -338,6 +490,8 @@ client.once('clientReady', async () => {
   setInterval(syncPendingRequests, 10_000);
   // Periodic full safety sync every 15 minutes
   setInterval(syncAllLinkedProfiles, 15 * 60_000);
+  // Poll tracked Roblox games every 10 minutes
+  setInterval(pollTrackedGames, 10 * 60_000);
 
   // Instant Supabase Realtime listener when someone signs in with Discord or clicks Sync
   supabase
@@ -489,10 +643,237 @@ client.on('interactionCreate', async interaction => {
       const { total, synced } = await syncAllLinkedProfiles();
       return interaction.editReply(`Synced **${synced}/${total}** linked dashboard accounts with the RUSHED Discord server.`);
     }
+
+    // ---------- Roblox scouting commands ----------
+    if (commandName === 'game') {
+      await interaction.deferReply();
+      const input = interaction.options.getString('game', true);
+      const g = await getGameByInput(input);
+      const eff = calcEff(g.ccu, g.visits);
+      const { data: onDash } = await supabase
+        .from('games')
+        .select('status,contact_status')
+        .or(`universe_id.eq.${g.universeId},link.eq.${g.placeId}`)
+        .limit(1)
+        .maybeSingle();
+      const bioLinks = extractLinksFromText(g.description);
+
+      const emb = new EmbedBuilder()
+        .setColor(eff >= 2 ? 0x2fb46c : 0xf34b3f)
+        .setTitle(g.name)
+        .setURL(g.url)
+        .setDescription(
+          `By **${g.creatorName}** (${g.creatorType}) · **${g.genre}**` +
+            (onDash ? `\n📌 **On RUSHED Dashboard:** \`${onDash.status}\` · outreach \`${onDash.contact_status}\`` : '')
+        )
+        .addFields(
+          { name: 'CCU', value: fmtNum(g.ccu), inline: true },
+          { name: 'Visits', value: fmtNum(g.visits), inline: true },
+          { name: 'Efficiency Factor', value: `**${eff.toFixed(2)}** (${effVerdict(eff)})`, inline: true },
+          { name: 'Likes', value: g.likePct != null ? `${g.likePct}% (${fmtNum(g.upVotes)}↑ / ${fmtNum(g.downVotes)}↓)` : '—', inline: true },
+          { name: 'Favorites', value: fmtNum(g.favorites), inline: true },
+          { name: 'Last Updated', value: daysAgoText(g.updated), inline: true }
+        )
+        .setFooter({ text: `Place ID: ${g.placeId} · Universe ID: ${g.universeId}` })
+        .setTimestamp();
+      if (g.iconUrl) emb.setThumbnail(g.iconUrl);
+      if (bioLinks.length) {
+        emb.addFields({
+          name: 'Links in Description',
+          value: bioLinks.slice(0, 5).map(l => `• **${l.label}:** ${l.value}`).join('\n'),
+        });
+      }
+      return interaction.editReply({ embeds: [emb] });
+    }
+
+    if (commandName === 'group') {
+      await interaction.deferReply();
+      const input = interaction.options.getString('group', true);
+      const grp = await getGroupInfo(input);
+      const links = extractLinksFromText(`${grp.description}\n${grp.shout || ''}`);
+
+      const emb = new EmbedBuilder()
+        .setColor(0x7658ef)
+        .setTitle(`${grp.name}${grp.hasVerifiedBadge ? ' ✓' : ''}`)
+        .setURL(grp.url)
+        .setDescription(grp.description ? grp.description.slice(0, 450) : '*No group description.*')
+        .addFields(
+          { name: 'Members', value: grp.memberCount.toLocaleString(), inline: true },
+          {
+            name: 'Owner',
+            value: grp.owner
+              ? `[${grp.owner.displayName} (@${grp.owner.username})](https://www.roblox.com/users/${grp.owner.id}/profile)`
+              : 'None (unowned)',
+            inline: true,
+          },
+          { name: 'Public Join', value: grp.publicEntryAllowed ? 'Yes' : 'Approval required', inline: true }
+        )
+        .setFooter({ text: `Group ID: ${grp.id}` })
+        .setTimestamp();
+      if (grp.iconUrl) emb.setThumbnail(grp.iconUrl);
+      if (grp.shout) emb.addFields({ name: 'Group Shout', value: grp.shout.slice(0, 300) });
+      if (links.length) {
+        emb.addFields({
+          name: 'Public Links Found',
+          value: links.slice(0, 5).map(l => `• **${l.label}:** ${l.value}`).join('\n'),
+        });
+      }
+      return interaction.editReply({ embeds: [emb] });
+    }
+
+    if (commandName === 'groupgames') {
+      await interaction.deferReply();
+      const input = interaction.options.getString('group', true);
+      const { group, games } = await getGroupGames(input);
+
+      const emb = new EmbedBuilder()
+        .setColor(0xf34b3f)
+        .setTitle(`Public Games · ${group.name}`)
+        .setURL(group.url)
+        .setFooter({ text: `Group ID: ${group.id} · ${games.length} public game${games.length === 1 ? '' : 's'}` })
+        .setTimestamp();
+      if (group.iconUrl) emb.setThumbnail(group.iconUrl);
+
+      if (!games.length) {
+        emb.setDescription('This group has no public games listed.');
+      } else {
+        const lines = games.slice(0, 12).map((g, i) => {
+          const eff = calcEff(g.ccu, g.visits);
+          return `**${i + 1}. [${g.name}](${g.url})**\n` +
+            `   CCU: **${fmtNum(g.ccu)}** · Visits: ${fmtNum(g.visits)} · Eff: **${eff.toFixed(2)}** · Likes: ${g.likePct != null ? `${g.likePct}%` : '—'} · Updated ${daysAgoText(g.updated)}`;
+        });
+        emb.setDescription(lines.join('\n\n').slice(0, 4000));
+      }
+      return interaction.editReply({ embeds: [emb] });
+    }
+
+    if (commandName === 'socials') {
+      await interaction.deferReply();
+      const input = interaction.options.getString('user', true);
+      const u = await getUserSocials(input);
+
+      const emb = new EmbedBuilder()
+        .setColor(0x5865f2)
+        .setTitle(`${u.displayName} (@${u.username})${u.hasVerifiedBadge ? ' ✓' : ''}`)
+        .setURL(u.url)
+        .setDescription(u.description ? u.description.slice(0, 500) : '*No bio on profile.*')
+        .addFields(
+          {
+            name: 'Public Socials & Bio Links',
+            value: u.links.length
+              ? u.links.slice(0, 8).map(l => `• **${l.label}:** ${l.value}`).join('\n')
+              : 'No public social links found on this profile.',
+          },
+          {
+            name: 'Owned Groups',
+            value: u.ownedGroups.length
+              ? u.ownedGroups.map(g => `• [${g.name}](https://www.roblox.com/groups/${g.id}) (${fmtNum(g.members)} members)`).join('\n')
+              : 'None found.',
+          }
+        )
+        .setFooter({ text: `Roblox User ID: ${u.id}${u.isBanned ? ' · BANNED' : ''}` })
+        .setTimestamp();
+      if (u.avatarUrl) emb.setThumbnail(u.avatarUrl);
+      return interaction.editReply({ embeds: [emb] });
+    }
+
+    if (commandName === 'track') {
+      await interaction.deferReply();
+      const input = interaction.options.getString('game', true);
+      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+      const g = await getGameByInput(input);
+      const list = loadTracked();
+      const existing = list.find(t => t.guildId === interaction.guildId && t.universeId === g.universeId);
+      if (existing) {
+        return interaction.editReply(`Already tracking **${g.name}** in <#${existing.channelId}>.`);
+      }
+      list.push({
+        guildId: interaction.guildId,
+        channelId: targetChannel.id,
+        addedBy: interaction.user.id,
+        addedAt: new Date().toISOString(),
+        universeId: g.universeId,
+        placeId: g.placeId,
+        name: g.name,
+        url: g.url,
+        startCcu: g.ccu,
+        lastCcu: g.ccu,
+        peakCcu: g.ccu,
+        startVisits: g.visits,
+        lastVisits: g.visits,
+        lastUpdated: g.updated,
+        lastCheckedAt: new Date().toISOString(),
+      });
+      saveTracked(list);
+
+      const eff = calcEff(g.ccu, g.visits);
+      const emb = new EmbedBuilder()
+        .setColor(0x2fb46c)
+        .setTitle(`Now tracking · ${g.name}`)
+        .setURL(g.url)
+        .setDescription(`Alerts for game updates and major CCU swings will post in <#${targetChannel.id}> (checked every 10 minutes).`)
+        .addFields(
+          { name: 'Starting CCU', value: fmtNum(g.ccu), inline: true },
+          { name: 'Visits', value: fmtNum(g.visits), inline: true },
+          { name: 'Efficiency', value: eff.toFixed(2), inline: true }
+        )
+        .setFooter({ text: `Place ID: ${g.placeId}` })
+        .setTimestamp();
+      if (g.iconUrl) emb.setThumbnail(g.iconUrl);
+      return interaction.editReply({ embeds: [emb] });
+    }
+
+    if (commandName === 'tracked') {
+      await interaction.deferReply();
+      const list = loadTracked().filter(t => t.guildId === interaction.guildId);
+      if (!list.length) {
+        return interaction.editReply('No games are being tracked yet. Use `/track` with a Roblox game link or Place ID.');
+      }
+      // Refresh live stats before displaying
+      const fresh = await getGamesByUniverses(list.map(t => t.universeId)).catch(() => []);
+      const byUid = new Map(fresh.map(g => [g.universeId, g]));
+      const lines = list.map((t, i) => {
+        const g = byUid.get(t.universeId);
+        const ccu = g ? g.ccu : t.lastCcu;
+        const visits = g ? g.visits : t.lastVisits;
+        const delta = ccu - (Number(t.startCcu) || 0);
+        const sign = delta > 0 ? '+' : '';
+        const eff = calcEff(ccu, visits);
+        return `**${i + 1}. [${g ? g.name : t.name}](${t.url})** (\`${t.placeId}\`)\n` +
+          `   CCU: **${fmtNum(ccu)}** (${sign}${fmtNum(delta)} since tracked · peak ${fmtNum(Math.max(t.peakCcu || 0, ccu))}) · Eff: **${eff.toFixed(2)}** · <#${t.channelId}>`;
+      });
+      const emb = new EmbedBuilder()
+        .setColor(0xf34b3f)
+        .setTitle(`Tracked Roblox Games (${list.length})`)
+        .setDescription(lines.join('\n\n').slice(0, 4000))
+        .setFooter({ text: 'Use /untrack <place ID or name> to stop tracking a game' })
+        .setTimestamp();
+      return interaction.editReply({ embeds: [emb] });
+    }
+
+    if (commandName === 'untrack') {
+      await interaction.deferReply();
+      const raw = interaction.options.getString('game', true).trim();
+      const place = extractPlaceId(raw);
+      const q = raw.toLowerCase();
+      const list = loadTracked();
+      const idx = list.findIndex(
+        t =>
+          t.guildId === interaction.guildId &&
+          ((place && (t.placeId === place || t.universeId === place)) ||
+            t.name.toLowerCase().includes(q))
+      );
+      if (idx === -1) {
+        return interaction.editReply(`Couldn't find a tracked game matching \`${raw}\`. Run \`/tracked\` to see active games.`);
+      }
+      const [removed] = list.splice(idx, 1);
+      saveTracked(list);
+      return interaction.editReply(`Stopped tracking **${removed.name}** (\`${removed.placeId}\`).`);
+    }
   } catch (err) {
     console.error(`[RUSHED Bot] Command /${commandName} failed:`, err);
     if (interaction.deferred || interaction.replied) {
-      await interaction.editReply('Something went wrong running that command. Check the bot console logs.');
+      await interaction.editReply(`Error: ${err.message || 'Something went wrong running that command.'}`);
     }
   }
 });
