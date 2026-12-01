@@ -313,6 +313,8 @@
     const stars = n => (n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '');
     const placeId = link => { const v = String(link || '').trim(); const m = v.match(/^\d+$/) || v.match(/roblox\.com\/(?:[a-z-]+\/)?games\/(\d+)/i); return m ? (m[1] || m[0]) : null; };
     const robloxUrl = link => { const id = placeId(link); return id ? `https://www.roblox.com/games/${id}` : null; };
+    const cxSlug = name => String(name || 'game').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'game';
+    const cxUrl = (uid, name) => (uid ? `https://creatorexchange.io/roblox-game/${uid}/${cxSlug(name)}` : `https://creatorexchange.io/search?search=${encodeURIComponent(name || '')}`);
     const safeUrl = (v, hosts) => {
       v = String(v || '').trim(); if (!v) return '';
       try { const u = new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v); return u.protocol === 'https:' && hosts.some(h => u.hostname === h || u.hostname.endsWith('.' + h)) ? u.href : null; } catch { return null; }
@@ -544,7 +546,8 @@
                           sf.ccu.value = data.playing ?? ''; sf.visits.value = data.visits ?? ''; sf.universe_id.value = data.universe_id || '';
                           liveEff(); location.hash = '#submit'; toast('Loaded into Submit a Game!');
                         } }, 'LOAD INTO SUBMIT ↗')
-                      : el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(data, t) }, 'USE IN TRIAL DOSSIER ↗')))
+                      : el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(data, t) }, 'USE IN TRIAL DOSSIER ↗'),
+                    el('a', { class: 'btn btn-ghost btn-sm', href: cxUrl(data.universe_id, data.name), target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON CREATOR EXCHANGE ↗')))
               );
               return;
             }
@@ -588,7 +591,16 @@
         try { await navigator.clipboard.writeText($('#to-out').value); e.currentTarget.textContent = 'COPIED ✓'; setTimeout(() => { e.currentTarget.textContent = 'COPY MESSAGE'; }, 1800); } catch {}
       });
 
-      // 5. Discord Bot Commands Reference
+      // 5. Creator Exchange Quick Research
+      const cxForm = $('#tool-cx-form');
+      if (cxForm) cxForm.addEventListener('submit', e => {
+        e.preventDefault();
+        const q = $('#tcx-q').value.trim();
+        if (!q) return;
+        window.open(`https://creatorexchange.io/search?search=${encodeURIComponent(q)}`, '_blank', 'noopener,noreferrer');
+      });
+
+      // 6. Discord Bot Commands Reference
       const cmds = [
         ['/game <link or Place ID>', 'Live Roblox stats, Efficiency Factor, likes, update age & dashboard dupe check'],
         ['/group <link or Group ID>', 'Group member count, Rank-255 owner profile, shout & public links'],
@@ -650,6 +662,7 @@
     const socials = g => {
       const links = [];
       const r = robloxUrl(g.link); if (r) links.push(el('a', { href: r, target: '_blank', rel: 'noopener noreferrer' }, 'ROBLOX ↗'));
+      links.push(el('a', { href: cxUrl(g.universe_id, g.name), target: '_blank', rel: 'noopener noreferrer', title: 'Open on Creator Exchange' }, 'CX ↗'));
       const d = safeUrl(g.discord_url, DISCORD_HOSTS); if (d) links.push(el('a', { href: d, target: '_blank', rel: 'noopener noreferrer' }, 'DISCORD ↗'));
       const x = safeUrl(g.x_url, X_HOSTS); if (x) links.push(el('a', { href: x, target: '_blank', rel: 'noopener noreferrer' }, 'X ↗'));
       return el('span', { class: 'socials' }, links);
@@ -764,15 +777,16 @@
             el('span', {}, el('small', {}, 'Updated'), el('b', {}, sinceText(t.days))),
             el('span', {}, el('small', {}, 'Growth 7d'), growthEl(r.growth_7d == null ? null : Number(r.growth_7d)))),
           t.why.length ? el('ul', { class: 'why' }, t.why.map(w => el('li', {}, w))) : '',
-          el('div', { class: 'row-btns' }, isScout()
-            ? [
-                el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'ADD TO REVIEW ↗' : 'SUBMIT ↗'),
-                el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'UNHIDE' : 'HIDE'),
-              ]
-            : [
-                el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(r, t) }, 'PRACTICE IN TRIAL ↗'),
-                el('span', { class: 'hint' }, 'View-only (Learning)'),
-              ]));
+          el('div', { class: 'row-btns' },
+            ...(isScout()
+              ? [
+                  el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'ADD TO REVIEW ↗' : 'SUBMIT ↗'),
+                  el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'UNHIDE' : 'HIDE'),
+                ]
+              : [
+                  el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(r, t) }, 'PRACTICE IN TRIAL ↗'),
+                ]),
+            el('a', { class: 'btn btn-ghost btn-sm', href: cxUrl(r.universe_id, r.name), target: '_blank', rel: 'noopener noreferrer', title: 'Check analytics & revenue on Creator Exchange' }, 'CX ↗')));
       }));
       $('#suggest-empty').hidden = list.length > 0;
       $('#suggest-empty').textContent = rbx.length ? 'No games match those filters.' : 'No Roblox data yet. The scan runs every 5 minutes, so check back shortly.';
