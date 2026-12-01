@@ -161,6 +161,66 @@ function resolveDashboardRole(member, roleMap) {
   return null;
 }
 
+function findDiscordRoleForDashboard(guild, dashRole, roleMap) {
+  const roles = [...guild.roles.cache.values()];
+  const configuredId = String(roleMap?.[dashRole] || '').trim();
+  if (configuredId) return roles.find(r => r.id === configuredId) || null;
+  const matchFn = NAME_MATCHERS[dashRole];
+  return matchFn ? roles.find(r => matchFn(normalizeName(r.name))) || null : null;
+}
+
+// Track recent bot-driven Discord role edits so guildMemberUpdate doesn't echo back
+const recentDiscordWrites = new Map();
+
+async function pushRoleToDiscord(profile) {
+  if (!profile || !profile.discord_id || profile.status !== 'approved') return;
+  const settings = await getSettings();
+  const guild = await fetchGuild(settings.guildId);
+  if (!guild) return;
+  let member;
+  try {
+    member = await guild.members.fetch({ user: profile.discord_id, force: true });
+  } catch {
+    return;
+  }
+  const targetDiscordRole = findDiscordRoleForDashboard(guild, profile.role, settings.roleMap);
+  if (!targetDiscordRole) {
+    console.warn(`[RUSHED Bot] No Discord role found matching dashboard role "${profile.role}".`);
+    return;
+  }
+  const allMappedIds = new Set(
+    ROLE_ORDER.map(k => findDiscordRoleForDashboard(guild, k, settings.roleMap)?.id).filter(Boolean)
+  );
+  const toRemove = [...member.roles.cache.keys()].filter(
+    id => allMappedIds.has(id) && id !== targetDiscordRole.id
+  );
+  const needsAdd = !member.roles.cache.has(targetDiscordRole.id);
+  if (!needsAdd && !toRemove.length) return;
+
+  try {
+    recentDiscordWrites.set(profile.discord_id, Date.now());
+    if (needsAdd) await member.roles.add(targetDiscordRole, 'Synced from RUSHED Dashboard');
+    for (const rid of toRemove) {
+      await member.roles.remove(rid, 'Updated role from RUSHED Dashboard');
+    }
+    await supabase
+      .from('profiles')
+      .update({
+        discord_synced_at: new Date().toISOString(),
+        discord_sync_note: `Synced both ways (@${targetDiscordRole.name}).`,
+      })
+      .eq('id', profile.id);
+    console.log(
+      `[RUSHED Bot] Website → Discord role updated for ${member.user.tag}: @${targetDiscordRole.name}`
+    );
+  } catch (err) {
+    console.warn(
+      `[RUSHED Bot] Could not update Discord role for ${member.user.tag} (check bot has Manage Roles and is above target role):`,
+      err.message
+    );
+  }
+}
+
 async function fetchGuild(guildId) {
   let guild = client.guilds.cache.get(guildId);
   if (!guild) {
@@ -546,12 +606,25 @@ client.once('clientReady', async () => {
   // Poll tracked Roblox games every 10 minutes
   setInterval(pollTrackedGames, 10 * 60_000);
 
-  // Instant Supabase Realtime listener when someone signs in with Discord or clicks Sync
+  // Instant Supabase Realtime listener (Sync button + Website → Discord two-way role sync)
   supabase
     .channel('rushed-profile-sync')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, async payload => {
       const row = payload.new;
+      const old = payload.old || {};
       if (!row || !row.discord_id) return;
+      // Website owner promoted/changed role → push new role to Discord!
+      if (
+        payload.eventType === 'UPDATE' &&
+        old.role &&
+        row.role !== old.role &&
+        row.status === 'approved' &&
+        row.discord_synced_at === old.discord_synced_at
+      ) {
+        console.log(`[RUSHED Bot] Website role change detected for ${row.username}: ${old.role} → ${row.role}`);
+        await pushRoleToDiscord(row);
+        return;
+      }
       if (
         row.discord_sync_requested_at &&
         (!row.discord_synced_at ||
@@ -570,6 +643,8 @@ client.once('clientReady', async () => {
 client.on('guildMemberUpdate', async (oldMember, newMember) => {
   const settings = await getSettings();
   if (newMember.guild.id !== settings.guildId) return;
+  const lastBotWrite = recentDiscordWrites.get(newMember.id);
+  if (lastBotWrite && Date.now() - lastBotWrite < 6000) return;
   const oldIds = [...oldMember.roles.cache.keys()].sort().join(',');
   const newIds = [...newMember.roles.cache.keys()].sort().join(',');
   if (oldIds === newIds) return;
