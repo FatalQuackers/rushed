@@ -5,5 +5,6 @@ node_modules/
 tracked-games.json
 tickets-config.json
 tickets-data.json
+welcome-config.json
 .DS_Store
 Thumbs.db

@@ -391,6 +391,21 @@ export async function mirrorMessageToSupabase(supabase, channelId, { authorName,
   } catch {}
 }
 
+// Push every currently open local ticket to Supabase on startup so Dashboard → Tickets & Forms never misses pre-existing tickets
+export async function syncAllOpenTicketsToSupabase(client, supabase) {
+  const data = loadData();
+  const list = Object.values(data.tickets || {});
+  if (!list.length) return;
+  let synced = 0;
+  for (const ticket of list) {
+    const ch = await client.channels.fetch(ticket.channelId).catch(() => null);
+    if (!ch) continue;
+    await mirrorTicketToSupabase(supabase, ticket, { channelName: ch.name });
+    synced++;
+  }
+  if (synced) console.log(`[Tickets] Synced ${synced} open ticket(s) to Supabase Dashboard.`);
+}
+
 export async function processDashboardTicketActions(client, supabase, { pushRoleToDiscord, dashboardUrl }) {
   const { data: actions, error } = await supabase
     .from('discord_ticket_actions')

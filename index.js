@@ -34,9 +34,11 @@ import {
   handleTicketInteraction,
   handleTicketMessage,
   processDashboardTicketActions,
+  syncAllOpenTicketsToSupabase,
   ticketCommands,
 } from './tickets.js';
 import { formCommands, handleFormInteraction, processPendingFormWork } from './forms.js';
+import { handleWelcomeInteraction, handleWelcomeMember, welcomeCommands } from './welcome.js';
 
 // Also load bot/.env when launched from the repository root (e.g. Bot-Hosting.net)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -578,7 +580,7 @@ const commands = [
     .addStringOption(opt =>
       opt.setName('game').setDescription('Roblox game link, Place ID, or game name').setRequired(true)
     ),
-].map(c => c.toJSON()).concat(ticketCommands, formCommands);
+].map(c => c.toJSON()).concat(ticketCommands, formCommands, welcomeCommands);
 
 async function registerCommands(guildId) {
   try {
@@ -586,7 +588,15 @@ async function registerCommands(guildId) {
     await rest.put(Routes.applicationGuildCommands(client.user.id, guildId), { body: commands });
     console.log(`[RUSHED Bot] Registered ${commands.length} slash commands on server ${guildId}.`);
   } catch (err) {
-    console.error('[RUSHED Bot] Failed registering slash commands:', err.message);
+    console.error(`[RUSHED Bot] Failed registering slash commands on ${guildId}:`, err.message);
+  }
+}
+
+async function registerCommandsEverywhere(primaryGuildId) {
+  const guildIds = new Set([...client.guilds.cache.keys()]);
+  if (primaryGuildId) guildIds.add(primaryGuildId);
+  for (const gid of guildIds) {
+    await registerCommands(gid);
   }
 }
 
@@ -625,12 +635,13 @@ async function runDashboardFormQueue() {
 
 function attachClientEvents(c) {
   c.once('clientReady', async () => {
-    console.log(`[RUSHED Bot] Logged in as ${c.user.tag}`);
+    console.log(`[RUSHED Bot] Logged in as ${c.user.tag} across ${c.guilds.cache.size} server(s)`);
     const settings = await getSettings(true);
-    await registerCommands(settings.guildId);
+    await registerCommandsEverywhere(settings.guildId);
     await sendHeartbeat();
     await syncAllLinkedProfiles();
     await syncMissingRobloxArt();
+    await syncAllOpenTicketsToSupabase(c, supabase);
     await runDashboardTicketQueue();
     await runDashboardFormQueue();
 
@@ -709,7 +720,16 @@ function attachClientEvents(c) {
     }
   });
 
+  // Auto-register slash commands immediately whenever the bot is added to a new server (e.g. public community server)
+  c.on('guildCreate', async guild => {
+    console.log(`[RUSHED Bot] Joined new server: ${guild.name} (${guild.id})`);
+    await registerCommands(guild.id);
+  });
+
   c.on('guildMemberAdd', async member => {
+    // 1. Multi-server Welcome Embed + optional auto-role
+    await handleWelcomeMember(member);
+    // 2. Scouting Dashboard role sync (only on main RUSHED scouting server)
     const settings = await getSettings();
     if (member.guild.id !== settings.guildId) return;
     await syncByDiscordId(member.id);
@@ -742,9 +762,12 @@ function attachClientEvents(c) {
 
       const handledForm = await handleFormInteraction(interaction, {
         supabase,
-        defaultGuildId: DEFAULT_GUILD_ID,
+        defaultGuildId: interaction.guildId || DEFAULT_GUILD_ID,
       });
       if (handledForm) return;
+
+      const handledWelcome = await handleWelcomeInteraction(interaction);
+      if (handledWelcome) return;
     } catch (err) {
       console.error('[RUSHED Bot] Ticket/Form interaction failed:', err);
       if (interaction.isRepliable()) {

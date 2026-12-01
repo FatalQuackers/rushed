@@ -76,3 +76,9 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 - `/form-panel [form] [channel]` — Post any custom form configured in **Dashboard → Tickets & Forms** (pre-loaded with `staff-app` for RUSHED Staff Applications)
 - `/form-list` — List all custom forms configured on the Dashboard
 - Staff can build/edit custom forms (up to 5 questions, target channel, review channel, ping role, auto-reward role on Accept) and accept/deny applications from either Discord or the Dashboard.
+
+**Multi-Server Welcome System (Works in ANY server you invite the bot to)**
+- `/welcome-setup [channel] [title] [message] [footer] [color] [autorole]` — Configure classic Rushed Studio welcome embeds (with member avatar thumbnail + optional auto-role on join) per server
+- `/welcome-test` — Post a live preview welcome card in the configured welcome channel
+- `/welcome-disable` — Disable welcome cards for that server
+- Slash commands auto-register in every server the bot joins (including your public community server!).
