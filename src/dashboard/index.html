@@ -23,7 +23,7 @@
       <div class="auth-pitch">
         <h1>SCOUTING<br>WITHOUT THE <em>GRIND.</em></h1>
         <ul class="perks">
-          <li><b>Hidden gems</b> High-potential games ranked by their Efficiency Factor (CCU vs. total visits).</li>
+          <li><b>Target Games</b> High-potential games ranked by their Efficiency Factor (CCU vs. total visits).</li>
           <li><b>Direct socials</b> Discord and X links on every game, so you skip the manual searching.</li>
           <li><b>Deep analytics</b> CCU and visit history charts, growth rate, playtime, retention and revenue estimates.</li>
           <li><b>Filters</b> Narrow it down by genre, minimum CCU or growth rate to hit your niche.</li>
@@ -110,7 +110,7 @@
         <div class="nav-group">
           <span class="nav-label">Scouting</span>
           <a href="#overview" data-view="overview"><i>◎</i><span class="nav-txt"><b>Overview</b><small>Team summary &amp; stats</small></span></a>
-          <a href="#gems" data-view="gems"><i>◆</i><span class="nav-txt"><b>Approved Gems</b><small>Vetted takeover targets</small></span></a>
+          <a href="#gems" data-view="gems"><i>◆</i><span class="nav-txt"><b>Target Games</b><small>Vetted acquisition targets</small></span></a>
           <a href="#suggestions" data-view="suggestions"><i>✦</i><span class="nav-txt"><b>Auto-Finder</b><small>Live Roblox game scan</small></span></a>
           <a href="#submit" data-view="submit" data-scout><i>＋</i><span class="nav-txt"><b>Submit a Game</b><small>Send a find for review</small></span></a>
           <a href="#submissions" data-view="submissions" data-scout><i>☰</i><span class="nav-txt"><b>Review Queue</b><small>Pending &amp; past reviews</small></span><span class="badge" id="badge-subs" hidden></span></a>
@@ -155,18 +155,18 @@
         <div class="banner" id="learning-banner" hidden>
           <div>
             <b>Learning Mode (View-Only + Courses &amp; Trials)</b>
-            <p>You can explore Hidden Gems and Suggestions in view-only mode. Complete your scouting courses and submit a trial pick to earn the Scout role in Discord!</p>
+            <p>You can explore Target Games and Auto-Finder in view-only mode. Complete your Scout Academy courses, drill, and 3 trial dossiers to earn the Scout role in Discord!</p>
           </div>
-          <a class="btn btn-discord btn-sm" href="#training">START COURSES ↗</a>
+          <a class="btn btn-discord btn-sm" href="#training">START ACADEMY ↗</a>
         </div>
         <div class="stats">
-          <div class="stat"><span>APPROVED GEMS</span><b id="st-gems">0</b></div>
+          <div class="stat"><span>TARGET GAMES</span><b id="st-gems">0</b></div>
           <div class="stat"><span>AVG EFFICIENCY</span><b id="st-eff">—</b><small>CCU per 1K visits</small></div>
           <div class="stat"><span id="st-pending-label">WAITING FOR REVIEW</span><b id="st-pending">0</b></div>
           <div class="stat"><span>DEALS CLOSED</span><b id="st-deals">0</b></div>
         </div>
         <div class="grid-2">
-          <div class="box"><div class="box-head"><b>Top gems by efficiency</b><a class="link" href="#gems">SEE ALL ↗</a></div><ol class="rank" id="ov-top"></ol><p class="empty" id="ov-top-empty">No approved games yet.</p></div>
+          <div class="box"><div class="box-head"><b>Top targets by efficiency</b><a class="link" href="#gems">SEE ALL ↗</a></div><ol class="rank" id="ov-top"></ol><p class="empty" id="ov-top-empty">No approved target games yet.</p></div>
           <div class="box"><div class="box-head"><b>Fastest growing</b><span class="hint">CCU change, last 7 days</span></div><ol class="rank" id="ov-growth"></ol><p class="empty" id="ov-growth-empty">Growth shows up once a game's stats have been updated at least twice.</p></div>
         </div>
         <div class="grid-2">
@@ -186,12 +186,18 @@
           <span class="pill learning" id="train-summary-pill">0% Certified</span>
         </header>
 
-        <div class="chips" id="train-tabs" role="tablist" aria-label="Scout Academy sections">
-          <button type="button" data-train-tab="roadmap" aria-pressed="true">1 · Roadmap</button>
-          <button type="button" data-train-tab="courses" aria-pressed="false">2 · Courses (6)</button>
-          <button type="button" data-train-tab="drill" aria-pressed="false">3 · Case-Study Drill</button>
-          <button type="button" data-train-tab="trials" aria-pressed="false">4 · Scouting Trials</button>
-          <button type="button" data-train-tab="staff" aria-pressed="false" data-staff>Staff Grading</button>
+        <div class="train-bar">
+          <div class="chips" id="train-tabs" role="tablist" aria-label="Scout Academy sections">
+            <button type="button" data-train-tab="roadmap" aria-pressed="true">1 · Roadmap</button>
+            <button type="button" data-train-tab="courses" aria-pressed="false">2 · Courses (6)</button>
+            <button type="button" data-train-tab="drill" aria-pressed="false">3 · Case-Study Drill</button>
+            <button type="button" data-train-tab="trials" aria-pressed="false">4 · Scouting Trials</button>
+            <button type="button" data-train-tab="staff" aria-pressed="false" data-staff>Staff Grading</button>
+          </div>
+          <div class="row-btns">
+            <button type="button" class="btn btn-ghost btn-sm" id="train-prev-tab" title="Previous section">← BACK</button>
+            <button type="button" class="btn btn-red btn-sm" id="train-next-tab" title="Next section">NEXT →</button>
+          </div>
         </div>
 
         <!-- Tab 1: Certification Roadmap -->
@@ -280,9 +286,10 @@
         </div>
       </section>
 
-      <!-- Hidden gems -->
+      <!-- Target Games -->
       <section class="view" id="view-gems" hidden aria-labelledby="h-gems">
-        <header class="view-head"><div><span class="eyebrow">HIDDEN GEMS</span><h1 id="h-gems">High-potential games.</h1></div>
+        <header class="view-head"><div><span class="eyebrow">TARGET GAMES</span><h1 id="h-gems">Vetted acquisition targets.</h1>
+          <p class="muted">Games reviewed and approved by Staff. Ranked by Efficiency Factor so scouts know which developers to prioritize.</p></div>
           <button class="btn btn-ghost" type="button" id="gems-export">EXPORT CSV ↓</button></header>
         <div class="filters">
           <label class="f-search">Search<input id="f-q" type="search" placeholder="Game or scout"></label>
