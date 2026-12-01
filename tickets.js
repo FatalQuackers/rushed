@@ -158,10 +158,27 @@ export function getGuildConfig(guildId) {
   return cfg.guilds[guildId] || {
     categoryId: null,
     supportRoleId: null,
+    supportRoleIds: [],
     ownerRoleId: null,
     logChannelId: null,
     maxOpen: 2,
   };
+}
+
+function getStaffRoleIds(gCfg) {
+  const set = new Set();
+  if (gCfg?.supportRoleId) set.add(String(gCfg.supportRoleId));
+  if (Array.isArray(gCfg?.supportRoleIds)) {
+    for (const id of gCfg.supportRoleIds) {
+      if (/^\d{15,22}$/.test(String(id))) set.add(String(id));
+    }
+  }
+  return [...set];
+}
+
+function parseRoleIds(raw) {
+  const matches = String(raw || '').match(/\d{15,22}/g) || [];
+  return [...new Set(matches)];
 }
 
 function setGuildConfig(guildId, patch) {
@@ -201,7 +218,9 @@ function isStaffMember(member, gCfg) {
   ) {
     return true;
   }
-  if (gCfg.supportRoleId && member.roles.cache.has(gCfg.supportRoleId)) return true;
+  for (const rid of getStaffRoleIds(gCfg)) {
+    if (member.roles.cache.has(rid)) return true;
+  }
   if (gCfg.ownerRoleId && member.roles.cache.has(gCfg.ownerRoleId)) return true;
   return false;
 }
@@ -219,7 +238,10 @@ export const ticketCommands = [
       o.setName('category').setDescription('Category where new ticket channels are created').addChannelTypes(ChannelType.GuildCategory)
     )
     .addRoleOption(o =>
-      o.setName('support_role').setDescription('Staff / Support role that can view and handle all tickets')
+      o.setName('support_role').setDescription('Primary Staff / Support role that can view and handle tickets')
+    )
+    .addStringOption(o =>
+      o.setName('staff_roles').setDescription('Extra Staff role IDs or mentions (comma or space separated)')
     )
     .addRoleOption(o =>
       o.setName('owner_role').setDescription('Owner / Management role pinged on escalations')
@@ -866,6 +888,7 @@ export async function handleTicketInteraction(
       const targetCh = interaction.options.getChannel('channel') || interaction.channel;
       const cat = interaction.options.getChannel('category');
       const role = interaction.options.getRole('support_role');
+      const staffRolesRaw = interaction.options.getString('staff_roles');
       const ownerRole = interaction.options.getRole('owner_role');
       const logCh = interaction.options.getChannel('log_channel');
       const maxOpen = interaction.options.getInteger('max_open');
@@ -874,10 +897,12 @@ export async function handleTicketInteraction(
       if (cat) patch.categoryId = cat.id;
       else if (!gCfg.categoryId && targetCh.parentId) patch.categoryId = targetCh.parentId;
       if (role) patch.supportRoleId = role.id;
+      if (staffRolesRaw) patch.supportRoleIds = parseRoleIds(staffRolesRaw);
       if (ownerRole) patch.ownerRoleId = ownerRole.id;
       if (logCh) patch.logChannelId = logCh.id;
       if (maxOpen) patch.maxOpen = maxOpen;
       const saved = setGuildConfig(interaction.guildId, patch);
+      const allStaffIds = getStaffRoleIds(saved);
 
       const panelEmbed = new EmbedBuilder()
         .setColor(0xf34b3f)
@@ -913,7 +938,7 @@ export async function handleTicketInteraction(
       return interaction.editReply(
         `Ticket panel posted in <#${targetCh.id}>!\n` +
           `• **Category:** ${saved.categoryId ? `<#${saved.categoryId}>` : 'Same as panel channel'}\n` +
-          `• **Support Role:** ${saved.supportRoleId ? `<@&${saved.supportRoleId}>` : 'Admins / Manage Roles'}\n` +
+          `• **Staff Roles:** ${allStaffIds.length ? allStaffIds.map(id => `<@&${id}>`).join(' ') : 'Admins / Manage Roles'}\n` +
           `• **Owner Escalation Role:** ${saved.ownerRoleId ? `<@&${saved.ownerRoleId}>` : 'Not set (optional)'}\n` +
           `• **Transcript Logs:** ${saved.logChannelId ? `<#${saved.logChannelId}>` : 'Not set (optional)'}\n` +
           `• **Max Open / User:** ${saved.maxOpen}`
@@ -1045,6 +1070,17 @@ export async function handleTicketInteraction(
       await interaction.channel
         .setTopic(`RUSHED Ticket #${String(num).padStart(3, '0')} · ${dept.label} · Converted from existing ticket · Opener: ${opener.tag} (${opener.id})`)
         .catch(() => {});
+      for (const rid of getStaffRoleIds(gCfg)) {
+        await interaction.channel.permissionOverwrites
+          .edit(rid, {
+            ViewChannel: true,
+            SendMessages: true,
+            ReadMessageHistory: true,
+            AttachFiles: true,
+            ManageMessages: true,
+          })
+          .catch(() => {});
+      }
 
       const ticket = {
         num,
@@ -1338,21 +1374,11 @@ export async function handleTicketInteraction(
         ],
       },
     ];
-    if (gCfg.supportRoleId) {
+    const staffRoleIds = getStaffRoleIds(gCfg);
+    const allOverwriteRoles = [...new Set([...staffRoleIds, ...(gCfg.ownerRoleId ? [gCfg.ownerRoleId] : [])])];
+    for (const rid of allOverwriteRoles) {
       overwrites.push({
-        id: gCfg.supportRoleId,
-        allow: [
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.SendMessages,
-          PermissionFlagsBits.ReadMessageHistory,
-          PermissionFlagsBits.AttachFiles,
-          PermissionFlagsBits.ManageMessages,
-        ],
-      });
-    }
-    if (gCfg.ownerRoleId && gCfg.ownerRoleId !== gCfg.supportRoleId) {
-      overwrites.push({
-        id: gCfg.ownerRoleId,
+        id: rid,
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
@@ -1405,7 +1431,8 @@ export async function handleTicketInteraction(
     };
 
     const dossier = await fetchSupabaseDossier(supabase, interaction.user.id);
-    const mentionLine = gCfg.supportRoleId ? `<@${interaction.user.id}> <@&${gCfg.supportRoleId}>` : `<@${interaction.user.id}>`;
+    const staffPings = staffRoleIds.map(id => `<@&${id}>`).join(' ');
+    const mentionLine = staffPings ? `<@${interaction.user.id}> ${staffPings}` : `<@${interaction.user.id}>`;
     const controlMsg = await channel.send({
       content: mentionLine,
       embeds: [buildTicketEmbed(ticket, dossier)],
