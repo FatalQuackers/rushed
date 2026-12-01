@@ -18,26 +18,27 @@ import { createClient } from '@supabase/supabase-js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 loadEnv({ path: join(__dirname, '.env') });
 
-const DISCORD_TOKEN = (
+const clean = v => String(v || '').trim().replace(/^["']|["']$/g, '').trim();
+
+const DISCORD_TOKEN = clean(
   process.env.DISCORD_BOT_TOKEN ||
   process.env.DISCORD_TOKEN ||
   process.env.BOT_TOKEN ||
-  ''
-).trim();
-const SUPABASE_URL = (
+  process.env.TOKEN
+);
+const SUPABASE_URL = clean(
   process.env.SUPABASE_URL || 'https://ddaxsaaqljibhhatyhpz.supabase.co'
-).trim();
-const SUPABASE_SERVICE_KEY = (
+);
+const SUPABASE_SERVICE_KEY = clean(
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_SERVICE_KEY ||
-  ''
-).trim();
-const DEFAULT_GUILD_ID = (
+  process.env.SUPABASE_SERVICE_KEY
+);
+const DEFAULT_GUILD_ID = clean(
   process.env.DISCORD_GUILD_ID || '1573726328954294395'
-).trim();
-const DASHBOARD_URL = (
+);
+const DASHBOARD_URL = clean(
   process.env.DASHBOARD_URL || 'https://fatalquackers.github.io/rushed/dashboard/'
-).trim();
+);
 
 if (!DISCORD_TOKEN) {
   console.error('[RUSHED Bot] Missing DISCORD_BOT_TOKEN environment variable.');
@@ -324,7 +325,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
 });
 
-client.once('ready', async () => {
+client.once('clientReady', async () => {
   console.log(`[RUSHED Bot] Logged in as ${client.user.tag}`);
   const settings = await getSettings(true);
   await registerCommands(settings.guildId);
@@ -500,6 +501,10 @@ client.login(DISCORD_TOKEN).catch(err => {
   if (/disallowed intents/i.test(err.message)) {
     console.error(
       '[RUSHED Bot] Enable "Server Members Intent" in Discord Developer Portal → Bot → Privileged Gateway Intents, then restart the bot.'
+    );
+  } else if (/invalid token/i.test(err.message)) {
+    console.error(
+      '[RUSHED Bot] Invalid Discord token! Check DISCORD_BOT_TOKEN in your .env — use the Bot Token (Discord Developer Portal → Bot → Reset Token), NOT the OAuth2 Client Secret.'
     );
   } else {
     console.error('[RUSHED Bot] Login failed:', err.message);
