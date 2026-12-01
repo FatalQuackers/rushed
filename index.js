@@ -29,7 +29,14 @@ import {
   getGroupInfo,
   getUserSocials,
 } from './roblox.js';
-import { checkInactiveTickets, handleTicketInteraction, handleTicketMessage, ticketCommands } from './tickets.js';
+import {
+  checkInactiveTickets,
+  handleTicketInteraction,
+  handleTicketMessage,
+  processDashboardTicketActions,
+  ticketCommands,
+} from './tickets.js';
+import { formCommands, handleFormInteraction, processPendingFormWork } from './forms.js';
 
 // Also load bot/.env when launched from the repository root (e.g. Bot-Hosting.net)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -571,7 +578,7 @@ const commands = [
     .addStringOption(opt =>
       opt.setName('game').setDescription('Roblox game link, Place ID, or game name').setRequired(true)
     ),
-].map(c => c.toJSON()).concat(ticketCommands);
+].map(c => c.toJSON()).concat(ticketCommands, formCommands);
 
 async function registerCommands(guildId) {
   try {
@@ -583,125 +590,170 @@ async function registerCommands(guildId) {
   }
 }
 
-// ---------- Discord client ----------
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.GuildMessages,
-  ],
-});
+// ---------- Discord client (auto-fallback if Message Content Intent isn't toggled on yet) ----------
+let client = null;
+let ticketQueueBusy = false;
+let formQueueBusy = false;
 
-client.once('clientReady', async () => {
-  console.log(`[RUSHED Bot] Logged in as ${client.user.tag}`);
-  const settings = await getSettings(true);
-  await registerCommands(settings.guildId);
-  await sendHeartbeat();
-  await syncAllLinkedProfiles();
-  await syncMissingRobloxArt();
-
-  // Keep heartbeat fresh so Dashboard shows "Bot online"
-  setInterval(sendHeartbeat, 60_000);
-  // Fast poll for new sign-ins / manual "Sync role now" button clicks
-  setInterval(syncPendingRequests, 10_000);
-  // Periodic full safety sync every 15 minutes
-  setInterval(syncAllLinkedProfiles, 15 * 60_000);
-  // Backfill Roblox game logos & thumbnails every 5 minutes
-  setInterval(syncMissingRobloxArt, 5 * 60_000);
-  // Poll tracked Roblox games every 10 minutes
-  setInterval(pollTrackedGames, 10 * 60_000);
-  // Check 24h ticket inactivity auto-close SLA every 15 minutes
-  setInterval(() => checkInactiveTickets(client, supabase), 15 * 60_000);
-
-  // Instant Supabase Realtime listener (Sync button + Website → Discord two-way role sync)
-  supabase
-    .channel('rushed-profile-sync')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, async payload => {
-      const row = payload.new;
-      const old = payload.old || {};
-      if (!row || !row.discord_id) return;
-      // Website owner promoted/changed role → push new role to Discord!
-      if (
-        payload.eventType === 'UPDATE' &&
-        old.role &&
-        row.role !== old.role &&
-        row.status === 'approved' &&
-        row.discord_synced_at === old.discord_synced_at
-      ) {
-        console.log(`[RUSHED Bot] Website role change detected for ${row.username}: ${old.role} → ${row.role}`);
-        await pushRoleToDiscord(row);
-        return;
-      }
-      if (
-        row.discord_sync_requested_at &&
-        (!row.discord_synced_at ||
-          new Date(row.discord_sync_requested_at) > new Date(row.discord_synced_at))
-      ) {
-        console.log(`[RUSHED Bot] Instant sync triggered for ${row.username} (${row.discord_id})`);
-        await syncProfile(row);
-      }
-    })
-    .subscribe(status => {
-      console.log(`[RUSHED Bot] Supabase Realtime status: ${status}`);
-    });
-});
-
-// Live role changes in the RUSHED server → update dashboard immediately
-client.on('guildMemberUpdate', async (oldMember, newMember) => {
-  const settings = await getSettings();
-  if (newMember.guild.id !== settings.guildId) return;
-  const lastBotWrite = recentDiscordWrites.get(newMember.id);
-  if (lastBotWrite && Date.now() - lastBotWrite < 6000) return;
-  const oldIds = [...oldMember.roles.cache.keys()].sort().join(',');
-  const newIds = [...newMember.roles.cache.keys()].sort().join(',');
-  if (oldIds === newIds) return;
-  const res = await syncByDiscordId(newMember.id);
-  if (res) {
-    console.log(
-      `[RUSHED Bot] Role update synced for ${newMember.user.tag}: role=${res.role}, status=${res.status}`
-    );
-  }
-});
-
-client.on('guildMemberAdd', async member => {
-  const settings = await getSettings();
-  if (member.guild.id !== settings.guildId) return;
-  await syncByDiscordId(member.id);
-});
-
-client.on('guildMemberRemove', async member => {
-  const settings = await getSettings();
-  if (member.guild.id !== settings.guildId) return;
-  const res = await syncByDiscordId(member.id);
-  if (res) {
-    console.log(`[RUSHED Bot] Member left server, synced ${member.id}: status=${res.status}`);
-  }
-});
-
-client.on('messageCreate', msg => {
+async function runDashboardTicketQueue() {
+  if (!client || ticketQueueBusy) return;
+  ticketQueueBusy = true;
   try {
-    handleTicketMessage(msg);
-  } catch {}
-});
-
-client.on('interactionCreate', async interaction => {
-  try {
-    const handledTicket = await handleTicketInteraction(interaction, {
-      supabase,
-      syncByDiscordId,
+    await processDashboardTicketActions(client, supabase, {
       pushRoleToDiscord,
       dashboardUrl: DASHBOARD_URL,
     });
-    if (handledTicket) return;
   } catch (err) {
-    console.error('[RUSHED Bot] Ticket interaction failed:', err);
-    if (interaction.isRepliable()) {
-      const msg = `Ticket error: ${err.message || 'Something went wrong.'}`;
-      if (interaction.deferred || interaction.replied) await interaction.editReply(msg).catch(() => {});
-      else await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
-    }
-    return;
+    console.warn('[RUSHED Bot] Dashboard ticket queue error:', err.message);
+  } finally {
+    ticketQueueBusy = false;
   }
+}
+
+async function runDashboardFormQueue() {
+  if (!client || formQueueBusy) return;
+  formQueueBusy = true;
+  try {
+    const settings = await getSettings();
+    await processPendingFormWork(client, supabase, settings.guildId || DEFAULT_GUILD_ID);
+  } catch (err) {
+    console.warn('[RUSHED Bot] Dashboard form queue error:', err.message);
+  } finally {
+    formQueueBusy = false;
+  }
+}
+
+function attachClientEvents(c) {
+  c.once('clientReady', async () => {
+    console.log(`[RUSHED Bot] Logged in as ${c.user.tag}`);
+    const settings = await getSettings(true);
+    await registerCommands(settings.guildId);
+    await sendHeartbeat();
+    await syncAllLinkedProfiles();
+    await syncMissingRobloxArt();
+    await runDashboardTicketQueue();
+    await runDashboardFormQueue();
+
+    // Keep heartbeat fresh so Dashboard shows "Bot online"
+    setInterval(sendHeartbeat, 60_000);
+    // Fast poll for new sign-ins / manual "Sync role now" button clicks
+    setInterval(syncPendingRequests, 10_000);
+    // Fast poll for Dashboard → Discord ticket replies/actions & custom form posts/decisions
+    setInterval(runDashboardTicketQueue, 6_000);
+    setInterval(runDashboardFormQueue, 6_000);
+    // Periodic full safety sync every 15 minutes
+    setInterval(syncAllLinkedProfiles, 15 * 60_000);
+    // Backfill Roblox game logos & thumbnails every 5 minutes
+    setInterval(syncMissingRobloxArt, 5 * 60_000);
+    // Poll tracked Roblox games every 10 minutes
+    setInterval(pollTrackedGames, 10 * 60_000);
+    // Check 24h ticket inactivity auto-close SLA every 15 minutes
+    setInterval(() => checkInactiveTickets(c, supabase), 15 * 60_000);
+
+    // Instant Supabase Realtime listener (Sync button + Website → Discord roles + Tickets + Forms)
+    supabase
+      .channel('rushed-live-bridge')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, async payload => {
+        const row = payload.new;
+        const old = payload.old || {};
+        if (!row || !row.discord_id) return;
+        // Website owner promoted/changed role → push new role to Discord!
+        if (
+          payload.eventType === 'UPDATE' &&
+          old.role &&
+          row.role !== old.role &&
+          row.status === 'approved' &&
+          row.discord_synced_at === old.discord_synced_at
+        ) {
+          console.log(`[RUSHED Bot] Website role change detected for ${row.username}: ${old.role} → ${row.role}`);
+          await pushRoleToDiscord(row);
+          return;
+        }
+        if (
+          row.discord_sync_requested_at &&
+          (!row.discord_synced_at ||
+            new Date(row.discord_sync_requested_at) > new Date(row.discord_synced_at))
+        ) {
+          console.log(`[RUSHED Bot] Instant sync triggered for ${row.username} (${row.discord_id})`);
+          await syncProfile(row);
+        }
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'discord_ticket_actions' }, () => {
+        runDashboardTicketQueue();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'discord_forms' }, () => {
+        runDashboardFormQueue();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'discord_form_submissions' }, () => {
+        runDashboardFormQueue();
+      })
+      .subscribe(status => {
+        console.log(`[RUSHED Bot] Supabase Realtime status: ${status}`);
+      });
+  });
+
+  // Live role changes in the RUSHED server → update dashboard immediately
+  c.on('guildMemberUpdate', async (oldMember, newMember) => {
+    const settings = await getSettings();
+    if (newMember.guild.id !== settings.guildId) return;
+    const lastBotWrite = recentDiscordWrites.get(newMember.id);
+    if (lastBotWrite && Date.now() - lastBotWrite < 6000) return;
+    const oldIds = [...oldMember.roles.cache.keys()].sort().join(',');
+    const newIds = [...newMember.roles.cache.keys()].sort().join(',');
+    if (oldIds === newIds) return;
+    const res = await syncByDiscordId(newMember.id);
+    if (res) {
+      console.log(
+        `[RUSHED Bot] Role update synced for ${newMember.user.tag}: role=${res.role}, status=${res.status}`
+      );
+    }
+  });
+
+  c.on('guildMemberAdd', async member => {
+    const settings = await getSettings();
+    if (member.guild.id !== settings.guildId) return;
+    await syncByDiscordId(member.id);
+  });
+
+  c.on('guildMemberRemove', async member => {
+    const settings = await getSettings();
+    if (member.guild.id !== settings.guildId) return;
+    const res = await syncByDiscordId(member.id);
+    if (res) {
+      console.log(`[RUSHED Bot] Member left server, synced ${member.id}: status=${res.status}`);
+    }
+  });
+
+  c.on('messageCreate', msg => {
+    try {
+      handleTicketMessage(msg, supabase);
+    } catch {}
+  });
+
+  c.on('interactionCreate', async interaction => {
+    try {
+      const handledTicket = await handleTicketInteraction(interaction, {
+        supabase,
+        syncByDiscordId,
+        pushRoleToDiscord,
+        dashboardUrl: DASHBOARD_URL,
+      });
+      if (handledTicket) return;
+
+      const handledForm = await handleFormInteraction(interaction, {
+        supabase,
+        defaultGuildId: DEFAULT_GUILD_ID,
+      });
+      if (handledForm) return;
+    } catch (err) {
+      console.error('[RUSHED Bot] Ticket/Form interaction failed:', err);
+      if (interaction.isRepliable()) {
+        const msg = `Error: ${err.message || 'Something went wrong.'}`;
+        if (interaction.deferred || interaction.replied) await interaction.editReply(msg).catch(() => {});
+        else await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+      }
+      return;
+    }
 
   if (!interaction.isChatInputCommand()) return;
   const { commandName } = interaction;
@@ -1034,20 +1086,46 @@ client.on('interactionCreate', async interaction => {
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply(`Error: ${err.message || 'Something went wrong running that command.'}`);
     }
-  }
-});
+    }
+  });
+}
 
-client.login(DISCORD_TOKEN).catch(err => {
-  if (/disallowed intents/i.test(err.message)) {
-    console.error(
-      '[RUSHED Bot] Enable "Server Members Intent" in Discord Developer Portal → Bot → Privileged Gateway Intents, then restart the bot.'
-    );
-  } else if (/invalid token/i.test(err.message)) {
-    console.error(
-      '[RUSHED Bot] Invalid Discord token! Check DISCORD_BOT_TOKEN in your .env — use the Bot Token (Discord Developer Portal → Bot → Reset Token), NOT the OAuth2 Client Secret.'
-    );
-  } else {
-    console.error('[RUSHED Bot] Login failed:', err.message);
+async function startBot(withMessageContent = true) {
+  const intents = [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+  ];
+  if (withMessageContent) intents.push(GatewayIntentBits.MessageContent);
+
+  client = new Client({ intents });
+  attachClientEvents(client);
+
+  try {
+    await client.login(DISCORD_TOKEN);
+  } catch (err) {
+    if (/disallowed intents/i.test(err.message) && withMessageContent) {
+      console.warn(
+        '[RUSHED Bot] Message Content Intent is OFF in Discord Developer Portal — starting safely without it. Turn ON "Message Content Intent" (Bot → Privileged Gateway Intents) to mirror user messages live into Dashboard Tickets & HTML transcripts.'
+      );
+      try {
+        client.destroy();
+      } catch {}
+      return startBot(false);
+    }
+    if (/disallowed intents/i.test(err.message)) {
+      console.error(
+        '[RUSHED Bot] Enable "Server Members Intent" in Discord Developer Portal → Bot → Privileged Gateway Intents, then restart the bot.'
+      );
+    } else if (/invalid token/i.test(err.message)) {
+      console.error(
+        '[RUSHED Bot] Invalid Discord token! Check DISCORD_BOT_TOKEN in your .env — use the Bot Token (Discord Developer Portal → Bot → Reset Token), NOT the OAuth2 Client Secret.'
+      );
+    } else {
+      console.error('[RUSHED Bot] Login failed:', err.message);
+    }
+    process.exit(1);
   }
-  process.exit(1);
-});
+}
+
+startBot(process.env.DISABLE_MESSAGE_CONTENT !== 'true');

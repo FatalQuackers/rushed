@@ -302,7 +302,199 @@ export const ticketCommands = [
   new SlashCommandBuilder()
     .setName('ticket-stats')
     .setDescription('View live RUSHED Ticket System SLA, CSAT & Staff Leaderboard analytics'),
+  new SlashCommandBuilder()
+    .setName('ticket-convert')
+    .setDescription('Convert an existing open ticket channel (e.g. Ticket Tool) into a RUSHED Ticket')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+    .addUserOption(o => o.setName('opener').setDescription('User who opened this ticket (auto-detected if blank)'))
+    .addStringOption(o =>
+      o
+        .setName('department')
+        .setDescription('Ticket department')
+        .addChoices(
+          { name: '🎫 Dashboard Access & Role Sync', value: 'access' },
+          { name: '🎓 Scout Promotion & Academy Review', value: 'promotion' },
+          { name: '🎮 Game Acquisition / Deal Pitch', value: 'deal' },
+          { name: '🤝 Studio Branches & Partnerships', value: 'branch' },
+          { name: '🛠️ General Support & Reports', value: 'support' }
+        )
+    ),
 ].map(c => c.toJSON());
+
+// ---------- Live Supabase Ticket Mirror & Dashboard Action Bridge ----------
+export async function mirrorTicketToSupabase(supabase, ticket, extra = {}) {
+  try {
+    await supabase.from('discord_tickets').upsert(
+      {
+        channel_id: ticket.channelId,
+        ticket_num: ticket.num,
+        guild_id: ticket.guildId,
+        channel_name: extra.channelName || ticket.channelName || null,
+        opener_discord_id: ticket.userId,
+        opener_name: extra.openerName || ticket.openerName || ticket.userId,
+        opener_avatar: extra.openerAvatar || ticket.openerAvatar || null,
+        department: ticket.department,
+        priority: ticket.priority,
+        subject: ticket.answer1 || null,
+        details: ticket.answer2 || null,
+        status: extra.deleted ? 'deleted' : ticket.closed ? 'closed' : 'open',
+        claimed_by_id: ticket.claimedBy || null,
+        claimed_by_name: extra.claimedByName || ticket.claimedByName || null,
+        escalated: !!ticket.escalated,
+        staff_thread_id: ticket.staffThreadId || null,
+        close_reason: ticket.closeReason || null,
+        created_at: ticket.createdAt,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'channel_id' }
+    );
+  } catch (err) {
+    if (!/does not exist/i.test(err?.message || '')) {
+      console.warn('[Tickets] Supabase mirror error:', err.message);
+    }
+  }
+}
+
+export async function mirrorMessageToSupabase(supabase, channelId, { authorName, authorAvatar, isStaff, isInternalNote, content }) {
+  if (!content) return;
+  try {
+    await supabase.from('discord_ticket_messages').insert({
+      channel_id: channelId,
+      author_name: String(authorName || 'User').slice(0, 60),
+      author_avatar: authorAvatar || null,
+      is_staff: !!isStaff,
+      is_internal_note: !!isInternalNote,
+      content: String(content).slice(0, 2000),
+    });
+  } catch {}
+}
+
+export async function processDashboardTicketActions(client, supabase, { pushRoleToDiscord, dashboardUrl }) {
+  const { data: actions, error } = await supabase
+    .from('discord_ticket_actions')
+    .select('*')
+    .eq('status', 'pending')
+    .order('created_at', { ascending: true })
+    .limit(25);
+  if (error || !actions?.length) return;
+
+  for (const act of actions) {
+    let errMsg = null;
+    try {
+      const data = loadData();
+      const ticket = data.tickets[act.channel_id];
+      const ch = await client.channels.fetch(act.channel_id).catch(() => null);
+      if (!ticket || !ch || !ch.isTextBased()) {
+        throw new Error('Ticket channel not found or already deleted');
+      }
+      const p = act.payload || {};
+      const gCfg = getGuildConfig(ticket.guildId);
+
+      if (act.action === 'reply') {
+        const text = String(p.text || '').trim();
+        if (text) {
+          const emb = new EmbedBuilder()
+            .setColor(0x5865f2)
+            .setAuthor({ name: `${act.actor_name} · RUSHED Staff (Dashboard)` })
+            .setDescription(text)
+            .setTimestamp();
+          await ch.send({ embeds: [emb] });
+          await mirrorMessageToSupabase(supabase, act.channel_id, {
+            authorName: `${act.actor_name} (Dashboard)`,
+            isStaff: true,
+            isInternalNote: false,
+            content: text,
+          });
+          if (!ticket.firstResponseAt) {
+            ticket.firstResponseAt = new Date().toISOString();
+            saveData(data);
+          }
+        }
+      } else if (act.action === 'note') {
+        const text = String(p.text || '').trim();
+        if (text) {
+          if (!Array.isArray(ticket.notes)) ticket.notes = [];
+          ticket.notes.push({ authorId: null, authorTag: `${act.actor_name} (Dashboard)`, text, at: new Date().toISOString() });
+          saveData(data);
+          await mirrorMessageToSupabase(supabase, act.channel_id, {
+            authorName: `${act.actor_name} (Dashboard)`,
+            isStaff: true,
+            isInternalNote: true,
+            content: text,
+          });
+          await refreshTicketControlMessage(ch, ticket, supabase);
+        }
+      } else if (act.action === 'claim') {
+        ticket.claimedBy = ticket.claimedByName === act.actor_name ? null : act.actor_id || 'dashboard';
+        ticket.claimedByName = ticket.claimedBy ? act.actor_name : null;
+        if (!ticket.firstResponseAt) ticket.firstResponseAt = new Date().toISOString();
+        saveData(data);
+        await ch.send(ticket.claimedBy ? `✋ Ticket claimed by **${act.actor_name}** (via Dashboard).` : `↩️ Ticket unclaimed by **${act.actor_name}**.`);
+        await refreshTicketControlMessage(ch, ticket, supabase);
+        await mirrorTicketToSupabase(supabase, ticket);
+      } else if (act.action === 'priority') {
+        const prio = PRIORITIES[p.level] || PRIORITIES.normal;
+        ticket.priority = prio.key;
+        saveData(data);
+        const base = ch.name.replace(/^[🟢🟡🟠🔴]-/, '');
+        await ch.setName(`${prio.emoji}-${base}`).catch(() => {});
+        await refreshTicketControlMessage(ch, ticket, supabase);
+        await mirrorTicketToSupabase(supabase, ticket, { channelName: ch.name });
+      } else if (act.action === 'staff_thread') {
+        if (!ticket.staffThreadId) {
+          const thread = await ch.threads.create({
+            name: `staff-notes-${String(ticket.num).padStart(3, '0')}`,
+            type: ChannelType.PrivateThread,
+            invitable: false,
+          });
+          await thread.send(`🧵 **Private Staff Thread** opened by **${act.actor_name}** from the RUSHED Dashboard.`);
+          ticket.staffThreadId = thread.id;
+          saveData(data);
+          await refreshTicketControlMessage(ch, ticket, supabase);
+          await mirrorTicketToSupabase(supabase, ticket);
+        }
+      } else if (act.action === 'escalate') {
+        ticket.escalated = true;
+        ticket.priority = 'urgent';
+        saveData(data);
+        const base = ch.name.replace(/^[🟢🟡🟠🔴]-(escalated-)?/, '');
+        await ch.setName(`🔴-escalated-${base}`.slice(0, 95)).catch(() => {});
+        const ping = gCfg.ownerRoleId ? `<@&${gCfg.ownerRoleId}> ` : '';
+        await ch.send(`🚨 ${ping}Ticket escalated to Owners / Management by **${act.actor_name}** (via Dashboard)!`);
+        await refreshTicketControlMessage(ch, ticket, supabase);
+        await mirrorTicketToSupabase(supabase, ticket, { channelName: ch.name });
+      } else if (act.action === 'promote') {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('id,username,discord_id,role,status')
+          .eq('discord_id', ticket.userId)
+          .maybeSingle();
+        if (prof) {
+          await supabase.from('profiles').update({ role: 'scout', status: 'approved', approved_at: new Date().toISOString() }).eq('id', prof.id);
+          if (pushRoleToDiscord) await pushRoleToDiscord({ ...prof, role: 'scout', status: 'approved' });
+          await ch.send(`🎉 <@${ticket.userId}> has been promoted to **Scout** by **${act.actor_name}** (via Dashboard)! Both Discord & Website roles are synced: ${dashboardUrl}`);
+          await refreshTicketControlMessage(ch, ticket, supabase);
+        }
+      } else if (act.action === 'close') {
+        await lockTicket(ch, ticket, client.user, p.reason || `Closed via Dashboard by ${act.actor_name}`, supabase);
+      } else if (act.action === 'reopen') {
+        ticket.closed = false;
+        ticket.closeReason = null;
+        saveData(data);
+        await ch.permissionOverwrites.edit(ticket.userId, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }).catch(() => {});
+        await ch.send(`🔓 Ticket reopened by **${act.actor_name}** (via Dashboard).`);
+        await refreshTicketControlMessage(ch, ticket, supabase);
+        await mirrorTicketToSupabase(supabase, ticket);
+      }
+    } catch (err) {
+      errMsg = err.message || 'Action failed';
+    }
+    await supabase
+      .from('discord_ticket_actions')
+      .update({ status: errMsg ? 'error' : 'done', error_msg: errMsg, processed_at: new Date().toISOString() })
+      .eq('id', act.id);
+  }
+}
 
 // ---------- Live Supabase Member & Academy Dossier ----------
 async function fetchSupabaseDossier(supabase, discordId) {
@@ -360,7 +552,15 @@ function buildTicketEmbed(ticket, dossier) {
     .addFields(
       { name: 'Opened By', value: `<@${ticket.userId}>`, inline: true },
       { name: 'Priority', value: `${prio.emoji} **${prio.label}**`, inline: true },
-      { name: 'Claimed By', value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : '*Unclaimed*', inline: true },
+      {
+        name: 'Claimed By',
+        value: ticket.claimedBy
+          ? /^\d{15,22}$/.test(String(ticket.claimedBy))
+            ? `<@${ticket.claimedBy}>`
+            : `**${ticket.claimedByName || 'Staff (Dashboard)'}**`
+          : '*Unclaimed*',
+        inline: true,
+      },
       { name: dept.q1, value: ticket.answer1 || '—', inline: false },
       { name: dept.q2, value: ticket.answer2 || '—', inline: false }
     )
@@ -561,6 +761,7 @@ header p{margin:0;font-size:12px;color:#949ba4}
 }
 
 async function refreshTicketControlMessage(channel, ticket, supabase) {
+  await mirrorTicketToSupabase(supabase, ticket, { channelName: channel.name });
   if (!ticket.controlMessageId) return;
   try {
     const msg = await channel.messages.fetch(ticket.controlMessageId);
@@ -592,6 +793,7 @@ async function lockTicket(channel, ticket, actorUser, reason, supabase) {
   } catch {}
 
   await refreshTicketControlMessage(channel, live, supabase);
+  await mirrorTicketToSupabase(supabase, live, { channelName: channel.name });
   const emb = new EmbedBuilder()
     .setColor(0x5f5b55)
     .setDescription(
@@ -601,8 +803,8 @@ async function lockTicket(channel, ticket, actorUser, reason, supabase) {
   return true;
 }
 
-// Track first staff response time + clear 24h alert when opener replies
-export function handleTicketMessage(message) {
+// Track first staff response time + clear 24h alert + mirror messages to Supabase for Dashboard!
+export function handleTicketMessage(message, supabase) {
   if (!message.guild || message.author?.bot) return;
   const data = loadData();
   const ticket = data.tickets[message.channelId];
@@ -617,6 +819,15 @@ export function handleTicketMessage(message) {
     dirty = true;
   }
   if (dirty) saveData(data);
+  if (supabase && message.content) {
+    mirrorMessageToSupabase(supabase, message.channelId, {
+      authorName: message.author.username,
+      authorAvatar: message.author.displayAvatarURL({ size: 64 }),
+      isStaff: message.author.id !== ticket.userId,
+      isInternalNote: false,
+      content: message.content,
+    });
+  }
 }
 
 // Background SLA watcher: auto-closes tickets 24h after a Staff 24h Nudge if the user didn't reply
@@ -806,6 +1017,88 @@ export async function handleTicketInteraction(
       return interaction.editReply(`Blacklisted <@${target.id}> from opening tickets.\n**Reason:** ${reason}`);
     }
 
+    if (commandName === 'ticket-convert') {
+      await interaction.deferReply({ ephemeral: true });
+      const data = loadData();
+      if (data.tickets[interaction.channelId]) {
+        return interaction.editReply('This channel is already a live RUSHED Ticket!');
+      }
+      const deptKey = interaction.options.getString('department') || 'access';
+      const dept = DEPARTMENTS[deptKey] || DEPARTMENTS.access;
+      let opener = interaction.options.getUser('opener');
+      if (!opener) {
+        // Auto-detect non-bot user overwrite on this channel (how Ticket Tool grants opener access)
+        const userOverwrite = interaction.channel.permissionOverwrites?.cache?.find(
+          ow => ow.type === 1 && ow.id !== interaction.client.user.id
+        );
+        if (userOverwrite) {
+          opener = await interaction.client.users.fetch(userOverwrite.id).catch(() => null);
+        }
+      }
+      if (!opener) opener = interaction.user;
+
+      data.counter = (data.counter || 0) + 1;
+      const num = data.counter;
+      const safeUser = opener.username.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14) || 'user';
+      const newName = `🟡-${dept.short}-${String(num).padStart(3, '0')}-${safeUser}`;
+      await interaction.channel.setName(newName).catch(() => {});
+      await interaction.channel
+        .setTopic(`RUSHED Ticket #${String(num).padStart(3, '0')} · ${dept.label} · Converted from existing ticket · Opener: ${opener.tag} (${opener.id})`)
+        .catch(() => {});
+
+      const ticket = {
+        num,
+        channelId: interaction.channelId,
+        channelName: newName,
+        guildId: interaction.guildId,
+        userId: opener.id,
+        openerName: opener.username,
+        openerAvatar: opener.displayAvatarURL({ size: 64 }),
+        department: dept.id,
+        priority: 'normal',
+        answer1: 'Converted from existing ticket',
+        answer2: `Converted in-place by ${interaction.user.tag}`,
+        claimedBy: null,
+        claimedByName: null,
+        escalated: false,
+        alertedAt: null,
+        staffThreadId: null,
+        notes: [],
+        firstResponseAt: null,
+        lastMessageAt: new Date().toISOString(),
+        closed: false,
+        closeReason: null,
+        createdAt: new Date().toISOString(),
+        controlMessageId: null,
+      };
+      const dossier = await fetchSupabaseDossier(supabase, opener.id);
+      const controlMsg = await interaction.channel.send({
+        content: `🔄 Converted to **RUSHED Ticket #${String(num).padStart(3, '0')}** for <@${opener.id}>!`,
+        embeds: [buildTicketEmbed(ticket, dossier)],
+        components: buildActiveComponents(ticket, dossier),
+      });
+      ticket.controlMessageId = controlMsg.id;
+      data.tickets[interaction.channelId] = ticket;
+      saveData(data);
+      await mirrorTicketToSupabase(supabase, ticket);
+
+      // Backfill last 20 human messages into Supabase so Dashboard sees existing conversation
+      const recent = await interaction.channel.messages.fetch({ limit: 25 }).catch(() => null);
+      if (recent) {
+        const hist = [...recent.values()].reverse().filter(m => !m.author?.bot && m.content);
+        for (const m of hist) {
+          await mirrorMessageToSupabase(supabase, interaction.channelId, {
+            authorName: m.author.username,
+            authorAvatar: m.author.displayAvatarURL({ size: 64 }),
+            isStaff: m.author.id !== opener.id,
+            isInternalNote: false,
+            content: m.content,
+          });
+        }
+      }
+      return interaction.editReply(`Converted this channel into **RUSHED Ticket #${String(num).padStart(3, '0')}** for <@${opener.id}> — it's now live on **Dashboard → Tickets & Forms** too!`);
+    }
+
     // Channel-scoped ticket commands
     const data = loadData();
     const ticket = data.tickets[interaction.channelId];
@@ -823,6 +1116,13 @@ export async function handleTicketInteraction(
       if (!Array.isArray(ticket.notes)) ticket.notes = [];
       ticket.notes.push({ authorId: interaction.user.id, authorTag: interaction.user.tag, text, at: new Date().toISOString() });
       saveData(data);
+      await mirrorMessageToSupabase(supabase, interaction.channelId, {
+        authorName: interaction.user.username,
+        authorAvatar: interaction.user.displayAvatarURL({ size: 64 }),
+        isStaff: true,
+        isInternalNote: true,
+        content: text,
+      });
       await refreshTicketControlMessage(interaction.channel, ticket, supabase);
       await interaction.reply({
         content: `🔒 **Private Staff Note saved** (invisible to the user, included in Staff HTML transcripts):\n> ${text}`,
@@ -1081,13 +1381,17 @@ export async function handleTicketInteraction(
     const ticket = {
       num,
       channelId: channel.id,
+      channelName: chanName,
       guildId: interaction.guildId,
       userId: interaction.user.id,
+      openerName: interaction.user.username,
+      openerAvatar: interaction.user.displayAvatarURL({ size: 64 }),
       department: dept.id,
       priority: prio.key,
       answer1,
       answer2,
       claimedBy: null,
+      claimedByName: null,
       escalated: false,
       alertedAt: null,
       staffThreadId: null,
@@ -1110,6 +1414,7 @@ export async function handleTicketInteraction(
     ticket.controlMessageId = controlMsg.id;
     data.tickets[channel.id] = ticket;
     saveData(data);
+    await mirrorTicketToSupabase(supabase, ticket);
 
     return interaction.editReply(`Your ticket is open: <#${channel.id}>`);
   }
@@ -1177,9 +1482,11 @@ export async function handleTicketInteraction(
     if (customId === 'ticket_claim') {
       if (!staff) return interaction.reply({ content: 'Only Staff can claim tickets.', ephemeral: true });
       ticket.claimedBy = ticket.claimedBy === interaction.user.id ? null : interaction.user.id;
+      ticket.claimedByName = ticket.claimedBy ? interaction.user.username : null;
       if (!ticket.firstResponseAt) ticket.firstResponseAt = new Date().toISOString();
       saveData(data);
       await refreshTicketControlMessage(interaction.channel, ticket, supabase);
+      await mirrorTicketToSupabase(supabase, ticket);
       await interaction.reply(
         ticket.claimedBy ? `✋ Ticket claimed by <@${interaction.user.id}>.` : `↩️ Ticket unclaimed by <@${interaction.user.id}>.`
       );
@@ -1394,6 +1701,7 @@ export async function handleTicketInteraction(
       });
       delete data.tickets[interaction.channelId];
       saveData(data);
+      await mirrorTicketToSupabase(supabase, ticket, { deleted: true });
 
       setTimeout(() => {
         interaction.channel.delete(`RUSHED Ticket #${ticket.num} deleted by ${interaction.user.tag}`).catch(() => {});

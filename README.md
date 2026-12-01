@@ -22,7 +22,7 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 ## Setup on Bot-Hosting.net (linked to this GitHub branch)
 
 1. **Discord Developer Portal** ([discord.com/developers/applications](https://discord.com/developers/applications)):
-   - Open your bot application → **Bot** → turn **ON** **Server Members Intent** (`Privileged Gateway Intents`).
+   - Open your bot application → **Bot** → turn **ON** **Server Members Intent** and **Message Content Intent** (`Privileged Gateway Intents`). *(The bot still starts safely if Message Content Intent is off, but turning it on enables live ticket message mirroring into the Dashboard & full HTML transcripts.)*
    - Invite the bot to server `1573726328954294395` with scopes `bot` + `applications.commands`.
    - Under **OAuth2 → Redirects**, add:
      `https://ddaxsaaqljibhhatyhpz.supabase.co/auth/v1/callback`
@@ -59,13 +59,20 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 - `/tracked` — View all tracked games with live CCU & changes
 - `/untrack <link, place ID, or name>` — Stop tracking a Roblox game
 
-**Ultra-Advanced Ticket System**
+**Ultra-Advanced Ticket System (Discord + Live Dashboard Bridge)**
 - `/ticket-panel [channel] [category] [support_role] [owner_role] [log_channel] [max_open]` — Configure & post the 5-department dropdown ticket panel
+- `/ticket-convert [opener] [department]` — Convert an already-open ticket channel (e.g. Ticket Tool) into a live RUSHED Ticket in place
 - `/ticket-claim` / `/ticket-transfer <staff>` — Claim, unclaim, or transfer a ticket
 - `/ticket-priority <low|normal|high|urgent>` — Set live priority & channel emoji
-- `/ticket-note <text>` — Save a private Staff-only internal note (invisible to user, saved in Staff HTML transcripts)
+- `/ticket-note <text>` — Save a private Staff-only internal note (invisible to user, saved in Staff HTML transcripts & Dashboard)
 - `/ticket-snippet <add|remove|list>` — Manage custom Staff quick-reply macros
 - `/ticket-add <user>` / `/ticket-remove <user>` / `/ticket-rename <name>` — Manage participants & channel name
 - `/ticket-close [reason]` / `/ticket-transcript` — Lock ticket (with Reopen/Transcript/Delete controls) or export dark-mode HTML transcript
 - `/ticket-blacklist <user> [reason]` — Toggle ticket blacklist
 - `/ticket-stats` — Live SLA (avg first response & resolution time), 5-star CSAT rating & Staff Leaderboard
+- **Website Dashboard Bridge (`Dashboard → Tickets & Forms`):** Staff+ can view open tickets & live messages, reply directly into Discord, add private internal Staff notes, claim, change priority, open private Staff Threads, escalate, promote to Scout, and close/reopen tickets from the web.
+
+**Custom Forms & Staff Applications**
+- `/form-panel [form] [channel]` — Post any custom form configured in **Dashboard → Tickets & Forms** (pre-loaded with `staff-app` for RUSHED Staff Applications)
+- `/form-list` — List all custom forms configured on the Dashboard
+- Staff can build/edit custom forms (up to 5 questions, target channel, review channel, ping role, auto-reward role on Accept) and accept/deny applications from either Discord or the Dashboard.
