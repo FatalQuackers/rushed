@@ -969,7 +969,9 @@ begin
       for g in select x from jsonb_path_query(body, '$.data[*]') x loop
         uid := (g->>'targetId')::bigint;
         continue when uid is null;
-        update roblox_games set icon_url = coalesce(nullif(g->>'imageUrl', ''), icon_url)
+        update roblox_games set
+          icon_url = coalesce(nullif(g->>'imageUrl', ''), icon_url),
+          thumb_url = coalesce(thumb_url, nullif(g->>'imageUrl', ''))
          where universe_id = uid;
       end loop;
 

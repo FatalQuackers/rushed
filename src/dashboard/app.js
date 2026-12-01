@@ -750,18 +750,19 @@
           : sort === 'stale' ? (b.t.days || 0) - (a.t.days || 0) : b.t.score - a.t.score);
       $('#s-count').textContent = `${list.length} game${list.length === 1 ? '' : 's'}`;
       $('#suggest').replaceChildren(...list.slice(0, 120).map(({ r, t }) => {
-        const hasThumb = !!(r.thumb_url && /^https:\/\//.test(r.thumb_url));
+        const bannerUrl = (r.thumb_url && /^https:\/\//.test(r.thumb_url)) ? r.thumb_url : ((r.icon_url && /^https:\/\//.test(r.icon_url)) ? r.icon_url : null);
+        const hasThumb = !!bannerUrl;
         const hasIcon = !!(r.icon_url && /^https:\/\//.test(r.icon_url));
         const scoreCls = t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : '';
         const scoreBadge = el('span', { class: `score ${scoreCls}`, title: 'Takeover score out of 100' }, t.score);
         return el('article', { class: 'sug' },
           hasThumb ? el('a', { class: 'sug-thumb', href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' },
-            el('img', { src: r.thumb_url, alt: r.name || 'Roblox game thumbnail', loading: 'lazy' }),
+            el('img', { src: bannerUrl, alt: r.name || 'Roblox game thumbnail', loading: 'lazy', onerror: e => { e.currentTarget.style.display = 'none'; } }),
             scoreBadge) : '',
           el('div', { class: 'sug-top' },
             hasIcon
               ? el('a', { class: 'sug-logo', href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' },
-                  el('img', { src: r.icon_url, alt: r.name || 'Game logo', loading: 'lazy' }))
+                  el('img', { src: r.icon_url, alt: r.name || 'Game logo', loading: 'lazy', onerror: e => { e.currentTarget.style.display = 'none'; } }))
               : (hasThumb ? '' : scoreBadge),
             el('div', { class: 'sug-title' },
               el('a', { href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled', ' ↗'),

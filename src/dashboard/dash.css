@@ -107,6 +107,7 @@ code { font: 13px var(--f-mono); background: rgba(127,127,127,.15); padding: 1px
 .reader-box { padding: 14px 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; line-height: 1.6; }
 .reader-box h4 { margin: 0 0 8px; font: 11px var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--purple); }
 .reader-box ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.train-panel, .drill-wrap { display: grid; gap: 16px; }
 .drill-card { display: grid; gap: 12px; padding: 18px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
 .drill-card.right { border-color: var(--green); }
 .drill-card.wrong { border-color: var(--red); }
