@@ -23,9 +23,7 @@ Roles: Founder, Co-Founder, Management, Scout Lead, Scout, Learning.
 
 ### Discord sign-in & automatic server role sync
 
-Members can click **Sign in with Discord** on the dashboard (or link an existing account in *My Account* via Discord OAuth or `/link CODE`). The included Discord bot in [`bot/`](bot/README.md) watches the RUSHED Discord server (`1573726328954294395`), automatically approves members who hold a mapped role (such as `Learning` or `Scout`), keeps their dashboard role in sync when roles change, and pauses access if they lose their role or leave the server.
-
-See [`bot/README.md`](bot/README.md) for the step-by-step **Bot-Hosting.net + GitHub + Supabase** connection guide.
+Members can click **Sign in with Discord** on the dashboard (or link an existing account in *My Account* via Discord OAuth or `/link CODE`). The Discord bot lives on its own [`bot` branch](https://github.com/FatalQuackers/rushed/tree/bot) so you can point Bot-Hosting.net straight at `Branch: bot` and `Main File: index.js`. It watches the RUSHED Discord server (`1573726328954294395`), automatically approves members who hold a mapped role (such as `Learning` or `Scout`), keeps their dashboard role in sync when roles change, and pauses access if they lose their role or leave the server.
 
 ### One-time setup (about 10 minutes)
 

@@ -3,15 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "main": "bot/index.js",
   "scripts": {
-    "build": "node build.mjs",
-    "start": "node bot/index.js",
-    "bot": "node bot/index.js"
+    "build": "node build.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.119.2",
-    "discord.js": "^14.18.0",
-    "dotenv": "^16.4.7"
+    "@supabase/supabase-js": "2.119.2"
   }
 }
