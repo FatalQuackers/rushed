@@ -16,10 +16,12 @@ import {
 import { createClient } from '@supabase/supabase-js';
 import {
   calcEff,
+  creatorExchangeUrl,
   daysAgoText,
   effVerdict,
   extractLinksFromText,
   extractPlaceId,
+  fetchGameArtBatch,
   fmtNum,
   getGameByInput,
   getGamesByUniverses,
@@ -301,6 +303,36 @@ async function sendHeartbeat() {
   if (error) console.warn('[RUSHED Bot] Heartbeat failed:', error.message);
 }
 
+// Backfills Roblox square game logos (icon_url) and 16:9 thumbnails (thumb_url) into Supabase
+async function syncMissingRobloxArt() {
+  const { data, error } = await supabase
+    .from('roblox_games')
+    .select('universe_id')
+    .or('icon_url.is.null,thumb_url.is.null')
+    .not('last_synced', 'is', null)
+    .order('playing', { ascending: false })
+    .limit(250);
+  if (error) {
+    if (!/column .* does not exist/i.test(error.message)) {
+      console.warn('[RUSHED Bot] Art sync query failed:', error.message);
+    }
+    return;
+  }
+  if (!data?.length) return;
+  const artMap = await fetchGameArtBatch(data.map(r => r.universe_id));
+  let updated = 0;
+  for (const [uid, patch] of artMap.entries()) {
+    const { error: uErr } = await supabase
+      .from('roblox_games')
+      .update(patch)
+      .eq('universe_id', Number(uid));
+    if (!uErr) updated++;
+  }
+  if (updated) {
+    console.log(`[RUSHED Bot] Synced Roblox logos & thumbnails for ${updated} Auto-Finder games.`);
+  }
+}
+
 // ---------- Tracked Roblox games store (local JSON, ignored by git) ----------
 const TRACK_FILE = join(__dirname, 'tracked-games.json');
 
@@ -483,6 +515,7 @@ client.once('clientReady', async () => {
   await registerCommands(settings.guildId);
   await sendHeartbeat();
   await syncAllLinkedProfiles();
+  await syncMissingRobloxArt();
 
   // Keep heartbeat fresh so Dashboard shows "Bot online"
   setInterval(sendHeartbeat, 60_000);
@@ -490,6 +523,8 @@ client.once('clientReady', async () => {
   setInterval(syncPendingRequests, 10_000);
   // Periodic full safety sync every 15 minutes
   setInterval(syncAllLinkedProfiles, 15 * 60_000);
+  // Backfill Roblox game logos & thumbnails every 5 minutes
+  setInterval(syncMissingRobloxArt, 5 * 60_000);
   // Poll tracked Roblox games every 10 minutes
   setInterval(pollTrackedGames, 10 * 60_000);
 
@@ -663,7 +698,7 @@ client.on('interactionCreate', async interaction => {
         .setTitle(g.name)
         .setURL(g.url)
         .setDescription(
-          `By **${g.creatorName}** (${g.creatorType}) · **${g.genre}**` +
+          `By **${g.creatorName}** (${g.creatorType}) · **${g.genre}** · [Creator Exchange Analytics ↗](${creatorExchangeUrl(g.universeId, g.name)})` +
             (onDash ? `\n📌 **On RUSHED Dashboard:** \`${onDash.status}\` · outreach \`${onDash.contact_status}\`` : '')
         )
         .addFields(

@@ -25,6 +25,55 @@ export function extractPlaceId(input) {
   return m ? (m[1] || m[0]) : null;
 }
 
+export function extractCxUniverseId(input) {
+  const s = String(input || '').trim();
+  const m = s.match(/creatorexchange\.io\/roblox-game\/(\d+)/i);
+  return m ? m[1] : null;
+}
+
+export function creatorExchangeUrl(universeId, name) {
+  const slug =
+    String(name || 'game')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'game';
+  return universeId
+    ? `https://creatorexchange.io/roblox-game/${universeId}/${slug}`
+    : `https://creatorexchange.io/search?search=${encodeURIComponent(name || '')}`;
+}
+
+export async function fetchGameArtBatch(universeIds) {
+  const ids = [...new Set(universeIds.map(String).filter(Boolean))];
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50).join(',');
+    const [iconsRes, thumbsRes] = await Promise.all([
+      fetchJson(
+        `https://thumbnails.roblox.com/v1/games/icons?universeIds=${chunk}&size=256x256&format=Png&isCircular=false`
+      ).catch(() => ({ data: [] })),
+      fetchJson(
+        `https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${chunk}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`
+      ).catch(() => ({ data: [] })),
+    ]);
+    for (const row of iconsRes.data || []) {
+      const uid = String(row.targetId || '');
+      if (!uid || !row.imageUrl) continue;
+      const cur = out.get(uid) || {};
+      cur.icon_url = row.imageUrl;
+      out.set(uid, cur);
+    }
+    for (const row of thumbsRes.data || []) {
+      const uid = String(row.universeId || '');
+      const img = row.thumbnails?.[0]?.imageUrl;
+      if (!uid || !img) continue;
+      const cur = out.get(uid) || {};
+      cur.thumb_url = img;
+      out.set(uid, cur);
+    }
+  }
+  return out;
+}
+
 export function extractGroupId(input) {
   const s = String(input || '').trim();
   const m =
@@ -122,10 +171,14 @@ export async function getGamesByUniverses(universeIds) {
 }
 
 export async function getGameByInput(input) {
-  const placeId = extractPlaceId(input);
-  if (!placeId) throw new Error('Paste a valid Roblox game link or numeric Place ID.');
-  const universeId = await placeToUniverse(placeId);
-  if (!universeId) throw new Error(`Could not find a Roblox game for Place ID \`${placeId}\`.`);
+  const cxUid = extractCxUniverseId(input);
+  let universeId = cxUid;
+  if (!universeId) {
+    const placeId = extractPlaceId(input);
+    if (!placeId) throw new Error('Paste a valid Roblox game link, Creator Exchange link, or numeric Place ID.');
+    universeId = await placeToUniverse(placeId);
+    if (!universeId) throw new Error(`Could not find a Roblox game for Place ID \`${placeId}\`.`);
+  }
   const list = await getGamesByUniverses([universeId]);
   if (!list.length) throw new Error('Roblox returned no details for that game.');
   return list[0];
