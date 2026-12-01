@@ -3,5 +3,7 @@ node_modules/
 .env.*
 !.env.example
 tracked-games.json
+tickets-config.json
+tickets-data.json
 .DS_Store
 Thumbs.db

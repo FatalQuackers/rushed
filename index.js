@@ -29,6 +29,7 @@ import {
   getGroupInfo,
   getUserSocials,
 } from './roblox.js';
+import { checkInactiveTickets, handleTicketInteraction, handleTicketMessage, ticketCommands } from './tickets.js';
 
 // Also load bot/.env when launched from the repository root (e.g. Bot-Hosting.net)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -570,7 +571,7 @@ const commands = [
     .addStringOption(opt =>
       opt.setName('game').setDescription('Roblox game link, Place ID, or game name').setRequired(true)
     ),
-].map(c => c.toJSON());
+].map(c => c.toJSON()).concat(ticketCommands);
 
 async function registerCommands(guildId) {
   try {
@@ -584,7 +585,11 @@ async function registerCommands(guildId) {
 
 // ---------- Discord client ----------
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+  ],
 });
 
 client.once('clientReady', async () => {
@@ -605,6 +610,8 @@ client.once('clientReady', async () => {
   setInterval(syncMissingRobloxArt, 5 * 60_000);
   // Poll tracked Roblox games every 10 minutes
   setInterval(pollTrackedGames, 10 * 60_000);
+  // Check 24h ticket inactivity auto-close SLA every 15 minutes
+  setInterval(() => checkInactiveTickets(client, supabase), 15 * 60_000);
 
   // Instant Supabase Realtime listener (Sync button + Website → Discord two-way role sync)
   supabase
@@ -671,7 +678,31 @@ client.on('guildMemberRemove', async member => {
   }
 });
 
+client.on('messageCreate', msg => {
+  try {
+    handleTicketMessage(msg);
+  } catch {}
+});
+
 client.on('interactionCreate', async interaction => {
+  try {
+    const handledTicket = await handleTicketInteraction(interaction, {
+      supabase,
+      syncByDiscordId,
+      pushRoleToDiscord,
+      dashboardUrl: DASHBOARD_URL,
+    });
+    if (handledTicket) return;
+  } catch (err) {
+    console.error('[RUSHED Bot] Ticket interaction failed:', err);
+    if (interaction.isRepliable()) {
+      const msg = `Ticket error: ${err.message || 'Something went wrong.'}`;
+      if (interaction.deferred || interaction.replied) await interaction.editReply(msg).catch(() => {});
+      else await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) return;
   const { commandName } = interaction;
 

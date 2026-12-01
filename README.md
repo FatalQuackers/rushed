@@ -58,3 +58,14 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 - `/track <link or place ID> [channel]` — Track a Roblox game for updates & major CCU swings
 - `/tracked` — View all tracked games with live CCU & changes
 - `/untrack <link, place ID, or name>` — Stop tracking a Roblox game
+
+**Ultra-Advanced Ticket System**
+- `/ticket-panel [channel] [category] [support_role] [owner_role] [log_channel] [max_open]` — Configure & post the 5-department dropdown ticket panel
+- `/ticket-claim` / `/ticket-transfer <staff>` — Claim, unclaim, or transfer a ticket
+- `/ticket-priority <low|normal|high|urgent>` — Set live priority & channel emoji
+- `/ticket-note <text>` — Save a private Staff-only internal note (invisible to user, saved in Staff HTML transcripts)
+- `/ticket-snippet <add|remove|list>` — Manage custom Staff quick-reply macros
+- `/ticket-add <user>` / `/ticket-remove <user>` / `/ticket-rename <name>` — Manage participants & channel name
+- `/ticket-close [reason]` / `/ticket-transcript` — Lock ticket (with Reopen/Transcript/Delete controls) or export dark-mode HTML transcript
+- `/ticket-blacklist <user> [reason]` — Toggle ticket blacklist
+- `/ticket-stats` — Live SLA (avg first response & resolution time), 5-star CSAT rating & Staff Leaderboard
