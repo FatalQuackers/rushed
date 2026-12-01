@@ -106,7 +106,7 @@
   function initApp() {
     /* ---------- state ---------- */
     const PROFILE_COLS = 'id,username,discord,discord_id,discord_avatar,discord_synced_at,discord_sync_requested_at,discord_sync_note,roblox,role,status,created_at,approved_at';
-    const RBX_COLS = 'universe_id,place_id,name,creator_name,creator_type,genre,subgenre,playing,visits,favorites,up_votes,down_votes,created,updated,growth_7d,sources,last_synced,thumb_url,dismissed_by,dismissed_at';
+    const RBX_COLS = 'universe_id,place_id,name,creator_name,creator_type,genre,subgenre,playing,visits,favorites,up_votes,down_votes,created,updated,growth_7d,sources,last_synced,thumb_url,icon_url,dismissed_by,dismissed_at';
     const RBX_COLS_LEGACY = 'universe_id,place_id,name,creator_name,creator_type,genre,subgenre,playing,visits,favorites,up_votes,down_votes,created,updated,growth_7d,sources,last_synced,dismissed_by,dismissed_at';
     let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
@@ -680,7 +680,8 @@
       const best = Math.max(1, ...gems.map(eff));
       const thumbOf = g => {
         const match = rbx.find(r => (g.universe_id && Number(r.universe_id) === Number(g.universe_id)) || String(r.place_id) === placeId(g.link));
-        return match && match.thumb_url && /^https:\/\//.test(match.thumb_url) ? match.thumb_url : null;
+        const u = match && (match.icon_url || match.thumb_url);
+        return u && /^https:\/\//.test(u) ? u : null;
       };
       $('#gems-rows').replaceChildren(...list.map(g => {
         const thumb = thumbOf(g);
@@ -737,15 +738,24 @@
       $('#s-count').textContent = `${list.length} game${list.length === 1 ? '' : 's'}`;
       $('#suggest').replaceChildren(...list.slice(0, 120).map(({ r, t }) => {
         const hasThumb = !!(r.thumb_url && /^https:\/\//.test(r.thumb_url));
-        const scoreBadge = el('span', { class: `score ${t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : ''}`, title: 'Takeover score out of 100' }, t.score);
+        const hasIcon = !!(r.icon_url && /^https:\/\//.test(r.icon_url));
+        const scoreCls = t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : '';
+        const scoreBadge = el('span', { class: `score ${scoreCls}`, title: 'Takeover score out of 100' }, t.score);
         return el('article', { class: 'sug' },
           hasThumb ? el('a', { class: 'sug-thumb', href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' },
             el('img', { src: r.thumb_url, alt: r.name || 'Roblox game thumbnail', loading: 'lazy' }),
             scoreBadge) : '',
           el('div', { class: 'sug-top' },
-            hasThumb ? '' : scoreBadge,
-            el('div', { class: 'sug-title' }, el('a', { href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled', ' ↗'),
-              el('small', {}, [r.subgenre || r.genre, r.creator_name ? `by ${r.creator_name}${r.creator_type === 'Group' ? ' (group)' : ''}` : ''].filter(Boolean).join(' · ')))),
+            hasIcon
+              ? el('a', { class: 'sug-logo', href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' },
+                  el('img', { src: r.icon_url, alt: r.name || 'Game logo', loading: 'lazy' }))
+              : (hasThumb ? '' : scoreBadge),
+            el('div', { class: 'sug-title' },
+              el('a', { href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled', ' ↗'),
+              el('small', {},
+                hasIcon && !hasThumb ? el('span', { class: `score-chip ${scoreCls}` }, `Score ${t.score}`) : '',
+                hasIcon && !hasThumb ? ' · ' : '',
+                [r.subgenre || r.genre, r.creator_name ? `by ${r.creator_name}${r.creator_type === 'Group' ? ' (group)' : ''}` : ''].filter(Boolean).join(' · ')))),
           el('div', { class: 'sug-stats' },
             el('span', {}, el('small', {}, 'CCU'), el('b', {}, fmt(r.playing))),
             el('span', {}, el('small', {}, 'Visits'), el('b', {}, fmt(r.visits))),
@@ -1151,6 +1161,33 @@
       }), `Promoted "${t.name}" to the live Review Queue!`);
     };
 
+    const buildQuizHelper = (openByDefault = false) => {
+      const cIn = el('input', { type: 'number', min: 0, value: '600', placeholder: 'CCU' });
+      const vIn = el('input', { type: 'number', min: 1, value: '200000', placeholder: 'Visits' });
+      const effOut = el('p', { class: 'live-eff' });
+      const rIn = el('input', { type: 'number', min: 0, value: '1000000', placeholder: 'Gross Robux' });
+      const devOut = el('p', { class: 'hint' });
+      const upd = () => {
+        const c = Number(cIn.value) || 0, v = Number(vIn.value) || 0;
+        const r = v > 0 ? (c / v) * 1000 : 0;
+        effOut.textContent = v > 0 ? `Efficiency = (${c} ÷ ${v.toLocaleString()}) × 1,000 = ${r.toFixed(2)} · ${verdict(r)}` : 'Enter visits > 0';
+        const gross = Math.max(0, Number(rIn.value) || 0);
+        const net = gross * 0.7;
+        devOut.textContent = `After 30% Roblox cut: ${fmt(net)} R$ net ≈ $${Math.round(net * 0.0035).toLocaleString()} DevEx USD`;
+      };
+      [cIn, vIn, rIn].forEach(i => i.addEventListener('input', upd));
+      upd();
+      const det = el('details', { class: 'quiz-helper', open: openByDefault },
+        el('summary', {}, '⌘ Scout Scratchpad · Efficiency & DevEx Calculator (click to toggle)'),
+        el('div', { class: 'quiz-helper-body' },
+          el('div', { class: 'inline' }, el('label', {}, 'CCU', cIn), el('label', {}, 'Total Visits', vIn)),
+          effOut,
+          el('div', { class: 'inline' }, el('label', {}, 'Gross Robux (30% cut helper)', rIn)),
+          devOut,
+          el('p', { class: 'hint' }, 'Sweet spot: 50–5,000 CCU · Likes ≥ 85% · Update gap 30–180d · Original IP (no copyrighted anime/brands).')));
+      return det;
+    };
+
     function renderTraining() {
       setTrainTab(activeTrainTab);
       const myProg = new Map(trainingProg.filter(p => p.user_id === me.id).map(p => [p.module_id, p]));
@@ -1276,6 +1313,7 @@
           stageContent = el('div', { class: 'slide-stage' },
             el('span', { class: 'eyebrow' }, 'STEP 4 OF 4 · CERTIFICATION EXAM'),
             el('h3', {}, 'Prove you know it'),
+            buildQuizHelper(activeCourse.id === 'eff-factor' || activeCourse.id === 'valuation-monetization'),
             qForm);
         }
 
@@ -1338,6 +1376,7 @@
       };
       df.replaceChildren(
         caseDots,
+        buildQuizHelper(false),
         el('article', { class: `drill-card${res ? (res.ok ? ' right' : ' wrong') : ''}` },
           el('div', { class: 'sub-top' },
             el('span', { class: 'eyebrow' }, `CASE STUDY ${drillIdx + 1} OF ${DRILL_CASES.length}`),
