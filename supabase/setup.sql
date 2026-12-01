@@ -1089,7 +1089,8 @@ grant execute on function public.game_growth() to authenticated;
 -- every 5 minutes
 select cron.schedule('rushed-roblox-sync', '*/5 * * * *', 'select public.roblox_tick()');
 
--- Let the Discord bot receive instant updates when users sign in or request a role sync
+-- Let the Discord bot receive instant updates (including previous role for two-way sync)
+alter table public.profiles replica identity full;
 do $$
 begin
   if not exists (

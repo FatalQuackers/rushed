@@ -1618,7 +1618,7 @@
         $('#pending-list').replaceChildren(...pending.map(t => {
           const sel = el('select', { 'aria-label': `Role for ${t.username}` }, roleOptions('learning'));
           return el('div', { class: 'pending-row' },
-            el('span', { class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username), el('small', {}, `${emails.get(t.id) || '(Discord)'} · signed up ${ago(t.created_at)}`))),
+            el('span', { class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username), el('small', {}, `signed up ${ago(t.created_at)}`))),
             el('span', {}, el('small', { class: 'hint' }, 'Discord'), el('div', {}, t.discord ? `${t.discord}${t.discord_id ? ' ✓' : ''}` : '—'), t.roblox ? el('small', { class: 'hint' }, `Roblox: ${t.roblox}`) : ''),
             el('span', { class: 'row-btns' }, sel,
               el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => run(sb.from('profiles').update({ status: 'approved', role: sel.value }).eq('id', t.id), `${t.username} is verified.`) }, 'VERIFY ✓'),
@@ -1631,7 +1631,7 @@
       $('#team-rows').replaceChildren(...shown.map(t => {
         const edit = canEditMember(t);
         return el('div', { class: 'tr', role: 'row' },
-          el('span', { role: 'cell', class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username, t.id === me.id ? ' (you)' : ''), isOwner() ? el('small', {}, emails.get(t.id) || '') : '')),
+          el('span', { role: 'cell', class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username, t.id === me.id ? ' (you)' : ''))),
           el('span', { role: 'cell', 'data-label': 'Discord' }, t.discord ? `${t.discord}${t.discord_id ? ' ✓' : ''}` : '—'),
           el('span', { role: 'cell', 'data-label': 'Roblox' }, t.roblox || '—'),
           el('span', { role: 'cell', 'data-label': 'Role' }, edit
