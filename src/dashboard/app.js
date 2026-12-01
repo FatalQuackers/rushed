@@ -238,9 +238,9 @@
       user = session.user;
       let { data: prof, error } = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();
       if (error) { say($('#login-note'), friendly(error), true); return showAuth('login'); }
-      // If the user has a Discord OAuth identity that isn't copied to profiles yet, sync it securely via RPC.
+      // If the user's profile row is missing OR has a Discord OAuth identity not yet copied to profiles, sync it securely via RPC.
       const hasDiscordIdent = Array.isArray(user.identities) && user.identities.some(i => i.provider === 'discord');
-      if (prof && !prof.discord_id && hasDiscordIdent) {
+      if (!prof || (!prof.discord_id && hasDiscordIdent)) {
         const { data: res } = await sb.rpc('sync_my_discord_identity');
         if (res && res.error) say($('#pending-discord-err'), res.error, true);
         const fresh = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();

@@ -270,6 +270,76 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Self-healing helper: creates a profiles row for an auth.users account if one is missing
+-- (e.g. accounts created before setup.sql was run).
+create or replace function public.ensure_profile(uid uuid) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare
+  u record;
+  ident record;
+  first boolean;
+  d_id text;
+  d_user text;
+  d_avatar text;
+  uname text;
+begin
+  if uid is null or exists (select 1 from public.profiles where id = uid) then return; end if;
+  select * into u from auth.users where id = uid;
+  if not found then return; end if;
+  select not exists (select 1 from public.profiles) into first;
+  select i.provider_id, i.identity_data into ident
+    from auth.identities i
+   where i.user_id = uid and i.provider = 'discord'
+   order by i.updated_at desc nulls last
+   limit 1;
+  if found then
+    d_id := coalesce(
+      nullif(trim(ident.identity_data->>'provider_id'), ''),
+      nullif(trim(ident.identity_data->>'sub'), ''),
+      nullif(trim(ident.provider_id), '')
+    );
+    if d_id is not null and exists (select 1 from public.profiles where discord_id = d_id) then
+      d_id := null;
+    end if;
+    d_user := left(coalesce(
+      nullif(trim(ident.identity_data->>'full_name'), ''),
+      nullif(trim(ident.identity_data->>'name'), ''),
+      nullif(trim(ident.identity_data#>>'{custom_claims,global_name}'), '')
+    ), 40);
+    d_avatar := nullif(trim(ident.identity_data->>'avatar_url'), '');
+  else
+    d_user := left(nullif(trim(u.raw_user_meta_data->>'discord'), ''), 40);
+  end if;
+  uname := left(coalesce(
+    nullif(trim(u.raw_user_meta_data->>'username'), ''),
+    nullif(trim(u.raw_user_meta_data#>>'{custom_claims,global_name}'), ''),
+    d_user,
+    nullif(split_part(coalesce(u.email, ''), '@', 1), ''),
+    'Scout'
+  ), 40);
+  perform set_config('rushed.system', 'on', true);
+  insert into public.profiles (id, email, username, discord, discord_id, discord_avatar, roblox, role, status, approved_at, discord_sync_requested_at, discord_sync_note)
+  values (
+    u.id, coalesce(u.email, ''), uname, d_user, d_id, d_avatar,
+    left(nullif(trim(u.raw_user_meta_data->>'roblox'), ''), 40),
+    case when first then 'founder' else 'learning' end,
+    case when first then 'approved' else 'pending' end,
+    case when first then now() end,
+    case when d_id is not null then now() end,
+    case when d_id is not null and not first then 'Checking your roles in the RUSHED Discord server…' end
+  ) on conflict (id) do nothing;
+end $$;
+revoke all on function public.ensure_profile(uuid) from public, anon, authenticated;
+
+-- Backfill any existing auth.users accounts that don't have a profiles row yet
+do $$
+declare r record;
+begin
+  for r in select id from auth.users order by created_at asc loop
+    perform public.ensure_profile(r.id);
+  end loop;
+end $$;
+
 -- ---------- Discord OAuth identity sync & bot link codes -------------
 -- Reads the verified Discord identity from Supabase auth.identities and triggers a bot role check.
 create or replace function public.sync_my_discord_identity() returns jsonb
@@ -282,6 +352,7 @@ declare
   taken uuid;
 begin
   if auth.uid() is null then raise exception 'Not signed in'; end if;
+  perform public.ensure_profile(auth.uid());
   select i.provider_id, i.identity_data into ident
     from auth.identities i
    where i.user_id = auth.uid() and i.provider = 'discord'
@@ -324,6 +395,7 @@ language plpgsql security definer set search_path = public as $$
 declare cur_id text;
 begin
   if auth.uid() is null then raise exception 'Not signed in'; end if;
+  perform public.ensure_profile(auth.uid());
   select discord_id into cur_id from public.profiles where id = auth.uid();
   if cur_id is null then raise exception 'Link your Discord account first'; end if;
   perform set_config('rushed.system', 'on', true);
@@ -340,6 +412,7 @@ declare
   exp timestamptz := now() + interval '15 minutes';
 begin
   if auth.uid() is null then raise exception 'Not signed in'; end if;
+  perform public.ensure_profile(auth.uid());
   delete from public.discord_link_codes where user_id = auth.uid() or expires_at < now();
   c := 'RSH-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
   insert into public.discord_link_codes (code, user_id, expires_at) values (c, auth.uid(), exp);
