@@ -1,0 +1,43 @@
+# RUSHED Discord Bot (Role Sync)
+
+This branch (`bot`) contains the standalone Discord bot for the **RUSHED Scouting Dashboard** ([`main` branch](https://github.com/FatalQuackers/rushed/tree/main)).
+
+Members who sign in with Discord on the dashboard (or link via `/link CODE`) automatically get the dashboard role matching their role in the RUSHED Discord server (`1573726328954294395`).
+
+## Role mapping
+
+Highest matching Discord role wins:
+
+| Dashboard role | Access | Auto-matched role names (if Role ID left blank) |
+|---|---|---|
+| `Founder` | Full owner access | `Founder` |
+| `Co-Founder` | Owner access | `Co-Founder`, `Co Founder` |
+| `Management` | Staff (reviews games & trials) | `Management`, `Manager` |
+| `Scout Lead` | Staff (reviews games & trials) | `Scout Lead`, `Lead Scout` |
+| `Scout` | Full scouting & outreach | `Scout` |
+| `Learning` | View-only + Courses & Trials | `Learning`, `Learner`, `Trainee`, `Trial` |
+
+You can also paste exact Discord Role IDs inside **Dashboard → Settings → Discord Bot & Server Role Sync** without restarting the bot.
+
+## Setup on Bot-Hosting.net (linked to this GitHub branch)
+
+1. **Discord Developer Portal** ([discord.com/developers/applications](https://discord.com/developers/applications)):
+   - Open your bot application → **Bot** → turn **ON** **Server Members Intent** (`Privileged Gateway Intents`).
+   - Invite the bot to server `1573726328954294395` with scopes `bot` + `applications.commands`.
+   - Under **OAuth2 → Redirects**, add:
+     `https://ddaxsaaqljibhhatyhpz.supabase.co/auth/v1/callback`
+2. **Supabase**:
+   - Run [`supabase/setup.sql`](https://github.com/FatalQuackers/rushed/blob/main/supabase/setup.sql) from `main` in **SQL Editor → New query → Run**.
+   - Open **Authentication → Providers → Discord**, toggle **Enabled**, and paste your Discord **Client ID** and **Client Secret**.
+   - Open **Project Settings → API** and copy your **`service_role` / secret key** (keep it secret!).
+3. **Bot-Hosting.net (Startup tab)**:
+   - **Git Repo Address:** `https://github.com/FatalQuackers/rushed.git`
+   - **Branch:** `bot`
+   - **Auto Update:** `1` (enabled)
+   - **Main File:** `index.js`
+   - Create a `.env` file in the server's root folder (see [`.env.example`](.env.example)):
+     ```env
+     DISCORD_BOT_TOKEN=your_bot_token_here
+     SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key_here
+     ```
+   - Click **Start**. The bot installs dependencies, connects to Supabase, registers `/link`, `/sync`, `/dashboard`, and `/sync-all`, and shows **Bot online** in **Dashboard → Settings**.

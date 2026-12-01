@@ -1,0 +1,15 @@
+{
+  "name": "rushed-discord-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "discord.js": "^14.18.0",
+    "dotenv": "^16.4.7"
+  }
+}
