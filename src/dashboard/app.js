@@ -111,7 +111,7 @@
     let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
     let trainingProg = [], trials = [];
-    let dTickets = [], dForms = [], dFormSubs = [];
+    let dTickets = [], dForms = [], dFormSubs = [], ticketsSchemaErr = null;
     let loadedAt = 0, pendingPollTimer = null;
     const ROLES = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout', learning: 'Learning' };
     const OWNER = ['founder', 'co_founder'];
@@ -415,6 +415,7 @@
       dTickets = dt.error ? [] : dt.data;
       dForms = df.error ? [] : df.data;
       dFormSubs = dfs.error ? [] : dfs.data;
+      ticketsSchemaErr = dt.error || df.error ? (dt.error || df.error).message : null;
       me = member(me.id) || me;
       if (isOwner()) { const { data } = await sb.rpc('member_emails'); emails = new Map((data || []).map(x => [x.id, x.email])); }
       loadedAt = Date.now();
@@ -1068,7 +1069,7 @@
       }
     ];
 
-    let activeTrainTab = 'roadmap';
+    let activeTrainTab = null;
     let openCourseId = null;
     let courseSlide = 0; // 0: Explain, 1: Numbers & Benchmarks, 2: Good vs Bad, 3: Exam
     let drillIdx = 0;
@@ -1214,23 +1215,34 @@
     };
 
     function renderTraining() {
+      if (!activeTrainTab) activeTrainTab = isStaff() ? 'staff' : 'roadmap';
       setTrainTab(activeTrainTab);
+      const exempt = isScout();
       const myProg = new Map(trainingProg.filter(p => p.user_id === me.id).map(p => [p.module_id, p]));
       const doneCourses = COURSES.filter(c => myProg.get(c.id)?.completed).length;
       const drillDone = !!myProg.get(DRILL_ID)?.completed;
       const myTrials = trials.filter(t => t.user_id === me.id);
       const passedTrials = myTrials.filter(t => t.status === 'passed').length;
-      const certified = doneCourses >= COURSES.length && drillDone && passedTrials >= REQUIRED_TRIALS;
+      const certified = exempt || (doneCourses >= COURSES.length && drillDone && passedTrials >= REQUIRED_TRIALS);
       const totalPoints = COURSES.length + 1 + REQUIRED_TRIALS;
       const earnedPoints = doneCourses + (drillDone ? 1 : 0) + Math.min(REQUIRED_TRIALS, passedTrials);
-      const pct = Math.round((earnedPoints / totalPoints) * 100);
+      const pct = exempt ? 100 : Math.round((earnedPoints / totalPoints) * 100);
+      const roleLabel = ROLES[me.role] || me.role;
 
       $('#train-summary-pill').className = `pill ${certified ? 'approved' : 'learning'}`;
-      $('#train-summary-pill').textContent = certified ? 'CERTIFIED · READY FOR SCOUT ✓' : `${pct}% Certified`;
+      $('#train-summary-pill').textContent = exempt
+        ? `EXEMPT · ${roleLabel.toUpperCase()} ✓`
+        : certified
+          ? 'CERTIFIED · READY FOR SCOUT ✓'
+          : `${pct}% Certified`;
       $('#train-prog-bar').style.setProperty('--w', `${pct}%`);
-      $('#train-prog-text').textContent = certified
-        ? 'All 3 gates cleared! Let Staff know in Discord to receive your Scout role.'
-        : `${pct}% complete · ${doneCourses}/${COURSES.length} courses · Drill ${drillDone ? 'passed' : 'pending'} · ${passedTrials}/${REQUIRED_TRIALS} trials passed`;
+      $('#train-prog-text').textContent = exempt
+        ? (isStaff()
+            ? `As ${roleLabel}, you don't need to complete Scout Academy — you already have full access. Use Staff Grading to grade trainee trials, or browse any lesson as reference.`
+            : `As ${roleLabel}, you're already certified and have full scouting access — Scout Academy is optional for you.`)
+        : certified
+          ? 'All 3 gates cleared! Let Staff know in Discord to receive your Scout role.'
+          : `${pct}% complete · ${doneCourses}/${COURSES.length} courses · Drill ${drillDone ? 'passed' : 'pending'} · ${passedTrials}/${REQUIRED_TRIALS} trials passed`;
 
       // Gate cards on Roadmap tab
       const gateCard = (num, title, desc, done, stat, btnLabel, targetTab) => el('article', { class: `gate${done ? ' done' : ''}` },
@@ -1239,9 +1251,9 @@
         el('p', {}, desc),
         el('div', { class: 'row-btns' }, el('button', { type: 'button', class: `btn btn-sm ${done ? 'btn-ghost' : 'btn-discord'}`, onclick: () => { setTrainTab(targetTab); renderTraining(); } }, btnLabel)));
       $('#train-gates').replaceChildren(
-        gateCard(1, 'Core Curriculum', 'Step through all 6 interactive RUSHED lessons and score 100% on every exam.', doneCourses >= COURSES.length, `${doneCourses}/${COURSES.length} passed`, doneCourses >= COURSES.length ? 'REVIEW COURSES' : 'START COURSES →', 'courses'),
-        gateCard(2, 'Case-Study Practical Drill', 'Slide through 4 realistic Roblox games, inspect their stats, and make the right Scout or Pass call.', drillDone, drillDone ? '4/4 Passed ✓' : 'Not passed', drillDone ? 'REVIEW DRILL' : 'TAKE DRILL →', 'drill'),
-        gateCard(3, 'Live Scouting Trials', `Submit ${REQUIRED_TRIALS} real Roblox game dossiers and get them passed by Staff.`, passedTrials >= REQUIRED_TRIALS, `${passedTrials}/${REQUIRED_TRIALS} passed`, 'OPEN TRIALS →', 'trials')
+        gateCard(1, 'Core Curriculum', 'Step through all 6 interactive RUSHED lessons and score 100% on every exam.', exempt || doneCourses >= COURSES.length, exempt ? `Exempt (${roleLabel}) ✓` : `${doneCourses}/${COURSES.length} passed`, exempt ? 'PREVIEW COURSES' : (doneCourses >= COURSES.length ? 'REVIEW COURSES' : 'START COURSES →'), 'courses'),
+        gateCard(2, 'Case-Study Practical Drill', 'Slide through 4 realistic Roblox games, inspect their stats, and make the right Scout or Pass call.', exempt || drillDone, exempt ? `Exempt (${roleLabel}) ✓` : (drillDone ? '4/4 Passed ✓' : 'Not passed'), exempt ? 'PREVIEW DRILL' : (drillDone ? 'REVIEW DRILL' : 'TAKE DRILL →'), 'drill'),
+        gateCard(3, 'Live Scouting Trials', `Submit ${REQUIRED_TRIALS} real Roblox game dossiers and get them passed by Staff.`, exempt || passedTrials >= REQUIRED_TRIALS, exempt ? `Exempt (${roleLabel}) ✓` : `${passedTrials}/${REQUIRED_TRIALS} passed`, exempt ? (isStaff() ? 'OPEN STAFF GRADING →' : 'VIEW TRIALS') : 'OPEN TRIALS →', exempt && isStaff() ? 'staff' : 'trials')
       );
 
       // Courses tab: Interactive 4-Slide Lesson Reader + 6-module grid
@@ -1833,6 +1845,9 @@
 
       // Render Tickets list
       const shownT = dTickets.filter(t => tktFilter === 'all' || t.status === tktFilter);
+      const emptyMsg = ticketsSchemaErr
+        ? `Live Tickets tables aren't set up in Supabase yet (${ticketsSchemaErr}). Copy & Run the latest supabase/setup.sql in Supabase → SQL Editor, then restart the bot!`
+        : 'No Discord tickets match this filter yet. Open a ticket in Discord or run /ticket-convert inside an open ticket (then click Refresh)!';
       $('#tkt-list').replaceChildren(...(shownT.length
         ? shownT.map(t => el('button', {
             type: 'button',
@@ -1843,7 +1858,7 @@
             el('b', {}, `${PRIO_EMOJI[t.priority] || '🟡'} #${String(t.ticket_num).padStart(3, '0')} · ${t.opener_name}`),
             pill(t.status === 'open' ? 'approved' : 'suspended', t.status)),
           el('small', {}, `${t.department} · ${t.claimed_by_name ? `Claimed: ${t.claimed_by_name}` : 'Unclaimed'} · ${ago(t.updated_at || t.created_at)}`)))
-        : [el('p', { class: 'empty' }, 'No Discord tickets match this filter yet. Open a ticket in Discord or run /ticket-convert inside an open ticket!')]));
+        : [el('p', { class: ticketsSchemaErr ? 'note err' : 'empty' }, emptyMsg)]));
       if (activeTktId && shownT.some(t => t.channel_id === activeTktId)) loadTicketDetail(activeTktId);
 
       // Render Form Builder selector
