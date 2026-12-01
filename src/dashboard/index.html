@@ -108,24 +108,22 @@
       <a class="logo" href="../" title="RUSHED main site"><span class="logo-mark">R</span><span>RUSHED<b>.</b><small>SCOUTING</small></span></a>
       <nav class="side-nav" aria-label="Dashboard">
         <div class="nav-group">
-          <span class="nav-label">Scouting</span>
-          <a href="#overview" data-view="overview"><i>◎</i><span class="nav-txt"><b>Overview</b><small>Team summary &amp; stats</small></span></a>
+          <span class="nav-label">Explore</span>
+          <a href="#overview" data-view="overview"><i>◎</i><span class="nav-txt"><b>Overview</b><small>Home &amp; quick launch</small></span></a>
           <a href="#gems" data-view="gems"><i>◆</i><span class="nav-txt"><b>Target Games</b><small>Vetted acquisition targets</small></span></a>
-          <a href="#suggestions" data-view="suggestions"><i>✦</i><span class="nav-txt"><b>Auto-Finder</b><small>Live Roblox game scan</small></span></a>
+          <a href="#suggestions" data-view="suggestions"><i>✦</i><span class="nav-txt"><b>Auto-Finder</b><small>Live Roblox discovery scan</small></span></a>
+        </div>
+        <div class="nav-group">
+          <span class="nav-label">Scouting</span>
+          <a href="#tools" data-view="tools"><i>⌘</i><span class="nav-txt"><b>Scout Tools</b><small>Calculators, lookup &amp; openers</small></span></a>
           <a href="#submit" data-view="submit" data-scout><i>＋</i><span class="nav-txt"><b>Submit a Game</b><small>Send a find for review</small></span></a>
           <a href="#submissions" data-view="submissions" data-scout><i>☰</i><span class="nav-txt"><b>Review Queue</b><small>Pending &amp; past reviews</small></span><span class="badge" id="badge-subs" hidden></span></a>
-        </div>
-        <div class="nav-group">
-          <span class="nav-label">Academy</span>
-          <a href="#training" data-view="training"><i>◈</i><span class="nav-txt"><b>Scout Academy</b><small>Courses, drills &amp; trials</small></span><span class="badge" id="badge-training" hidden></span></a>
-        </div>
-        <div class="nav-group">
-          <span class="nav-label">Pipeline</span>
           <a href="#outreach" data-view="outreach" data-scout><i>✉</i><span class="nav-txt"><b>Dev Outreach</b><small>Messages to closed deals</small></span></a>
-          <a href="#leaderboard" data-view="leaderboard"><i>▲</i><span class="nav-txt"><b>Leaderboard</b><small>Top scout rankings</small></span></a>
         </div>
         <div class="nav-group">
-          <span class="nav-label">Team &amp; Admin</span>
+          <span class="nav-label">Academy &amp; Team</span>
+          <a href="#training" data-view="training"><i>◈</i><span class="nav-txt"><b>Scout Academy</b><small>Courses, drill &amp; trials</small></span><span class="badge" id="badge-training" hidden></span></a>
+          <a href="#leaderboard" data-view="leaderboard"><i>▲</i><span class="nav-txt"><b>Leaderboard</b><small>Top scout rankings</small></span></a>
           <a href="#team" data-view="team"><i>☺</i><span class="nav-txt"><b>Team &amp; Roles</b><small>Members &amp; verification</small></span><span class="badge" id="badge-team" hidden></span></a>
           <a href="#activity" data-view="activity" data-staff><i>⟲</i><span class="nav-txt"><b>Activity Log</b><small>Full team history</small></span></a>
           <a href="#settings" data-view="settings" data-owner><i>⚙</i><span class="nav-txt"><b>Owner Settings</b><small>Discord bot &amp; webhooks</small></span></a>
@@ -159,6 +157,12 @@
           </div>
           <a class="btn btn-discord btn-sm" href="#training">START ACADEMY ↗</a>
         </div>
+        <div class="quick-grid">
+          <a class="quick-card" href="#gems"><i class="qc-ico">◆</i><b>Target Games</b><small>Browse vetted acquisition targets ranked by efficiency.</small></a>
+          <a class="quick-card" href="#suggestions"><i class="qc-ico">✦</i><b>Auto-Finder</b><small>Live Roblox scan with thumbnails &amp; takeover scores.</small></a>
+          <a class="quick-card" href="#tools"><i class="qc-ico">⌘</i><b>Scout Tools</b><small>Efficiency calculator, DevEx estimator &amp; quick lookup.</small></a>
+          <a class="quick-card" href="#training"><i class="qc-ico">◈</i><b>Scout Academy</b><small>Interactive courses, case-study drill &amp; trial dossiers.</small></a>
+        </div>
         <div class="stats">
           <div class="stat"><span>TARGET GAMES</span><b id="st-gems">0</b></div>
           <div class="stat"><span>AVG EFFICIENCY</span><b id="st-eff">—</b><small>CCU per 1K visits</small></div>
@@ -172,6 +176,85 @@
         <div class="grid-2">
           <div class="box"><div class="box-head"><b>Your watchlist</b><span class="hint">★ a game to save it</span></div><ul class="rank" id="ov-watch"></ul><p class="empty" id="ov-watch-empty">Nothing saved yet.</p></div>
           <div class="box"><div class="box-head"><b>Latest activity</b></div><ul class="feed" id="ov-feed"></ul><p class="empty" id="ov-feed-empty">Nothing yet.</p></div>
+        </div>
+      </section>
+
+      <!-- Scout Tools -->
+      <section class="view" id="view-tools" hidden aria-labelledby="h-tools">
+        <header class="view-head">
+          <div>
+            <span class="eyebrow">SCOUT TOOLS</span>
+            <h1 id="h-tools">Calculators &amp; utilities.</h1>
+            <p class="muted">Everything you need to score a Roblox game, estimate DevEx revenue, look up live stats, and draft clean developer outreach.</p>
+          </div>
+        </header>
+
+        <div class="grid-2">
+          <!-- Tool 1: Efficiency & Takeover Score Calculator -->
+          <div class="box form" id="tool-calc-box">
+            <div class="box-head"><b>Efficiency &amp; Takeover Score Calculator</b><span class="hint">Live RUSHED formula</span></div>
+            <div class="form-grid">
+              <label>Current CCU<input id="tc-ccu" type="number" min="0" value="450"></label>
+              <label>Total Visits<input id="tc-visits" type="number" min="1" value="150000"></label>
+              <label>Like Ratio (%)<input id="tc-likes" type="number" min="0" max="100" value="90"></label>
+              <label>Days Since Last Update<input id="tc-stale" type="number" min="0" value="65"></label>
+              <label>7-Day CCU Growth (%)<input id="tc-growth" type="number" value="12"></label>
+              <label>Creator Type<select id="tc-creator"><option value="User">Solo Developer</option><option value="Group">Group</option></select></label>
+            </div>
+            <div class="tool-result">
+              <div class="tool-out"><span>Takeover Score</span><b id="tc-score">—</b><small>out of 100</small></div>
+              <div class="tool-out"><span>Efficiency Factor</span><b id="tc-eff">—</b><small id="tc-verdict">—</small></div>
+              <div class="tool-out"><span>Acquirable Size</span><b id="tc-size">—</b><small>50–5,000 sweet spot</small></div>
+            </div>
+            <ul class="why" id="tc-why"></ul>
+          </div>
+
+          <!-- Tool 2: Quick Roblox Lookup -->
+          <form class="box form" id="tool-lookup-form" novalidate>
+            <div class="box-head"><b>Quick Roblox Game Lookup</b><span class="hint">Instant live stats &amp; dupe check</span></div>
+            <p class="muted small">Paste any Roblox game URL or Place ID to pull live CCU, visits, likes, Efficiency Factor, creator info, and check whether it's already on the dashboard.</p>
+            <div class="inline">
+              <label>Roblox Link or Place ID<input id="tl-input" placeholder="https://www.roblox.com/games/…" required></label>
+              <button class="btn btn-red" type="submit">LOOK UP ↗</button>
+            </div>
+            <p class="note" id="tl-note" role="status"></p>
+            <div id="tl-result" hidden></div>
+          </form>
+        </div>
+
+        <div class="grid-2">
+          <!-- Tool 3: DevEx & Revenue Estimator -->
+          <div class="box form" id="tool-devex-box">
+            <div class="box-head"><b>DevEx &amp; Revenue Estimator</b><span class="hint">30% Roblox fee + $0.0035/R$ DevEx</span></div>
+            <div class="form-grid">
+              <label>Est. Monthly Gross Robux<input id="td-robux" type="number" min="0" value="1000000"></label>
+              <label>Roblox Marketplace Cut (%)<input id="td-cut" type="number" min="0" max="90" value="30"></label>
+            </div>
+            <div class="tool-result">
+              <div class="tool-out"><span>Net Monthly Robux</span><b id="td-net">—</b><small>after Roblox fee</small></div>
+              <div class="tool-out"><span>Monthly DevEx USD</span><b id="td-usd">—</b><small>at $0.0035 / R$</small></div>
+              <div class="tool-out"><span>Annual Run-Rate</span><b id="td-yr">—</b><small>12-month DevEx</small></div>
+            </div>
+          </div>
+
+          <!-- Tool 4: Outreach Opener Generator -->
+          <div class="box form" id="tool-opener-box">
+            <div class="box-head"><b>Outreach Opener Generator</b><span class="hint">Short, professional RUSHED DMs</span></div>
+            <div class="form-grid">
+              <label>Developer Name<input id="to-dev" placeholder="e.g. Alex"></label>
+              <label>Game Name<input id="to-game" placeholder="e.g. Ore Forge Incremental"></label>
+              <label>What stood out about the game<input id="to-hook" placeholder="e.g. the crafting progression &amp; art style"></label>
+              <label>Tone<select id="to-tone"><option value="warm">Warm &amp; direct (recommended)</option><option value="casual">Casual developer-to-developer</option><option value="followup">Polite follow-up</option></select></label>
+            </div>
+            <textarea id="to-out" rows="4" readonly></textarea>
+            <div class="row-btns"><button class="btn btn-discord btn-sm" type="button" id="to-copy">COPY MESSAGE</button></div>
+          </div>
+        </div>
+
+        <!-- Tool 5: Discord Bot Command Reference -->
+        <div class="box">
+          <div class="box-head"><b>RUSHED Discord Bot Commands</b><span class="hint">Run these in the RUSHED Discord server</span></div>
+          <div class="cmd-list" id="tool-cmds"></div>
         </div>
       </section>
 

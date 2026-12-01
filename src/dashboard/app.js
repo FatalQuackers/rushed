@@ -463,8 +463,151 @@
       const myDrillDone = trainingProg.some(p => p.user_id === me.id && p.module_id === DRILL_ID && p.completed);
       const trainBadge = isStaff() ? pendingTrials : isLearning() ? Math.max(0, (COURSES.length - myDoneCourses) + (myDrillDone ? 0 : 1)) : 0;
       $('#badge-training').textContent = trainBadge; $('#badge-training').hidden = !trainBadge;
-      renderOverview(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderActivity(); renderAccount();
+      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderActivity(); renderAccount();
       if (isOwner()) renderSettings();
+    }
+
+    /* ---------- Scout Tools (Calculators, Quick Lookup, DevEx, Openers & Bot Commands) ---------- */
+    let toolsReady = false;
+    function initTools() {
+      if (toolsReady) return;
+      toolsReady = true;
+
+      // 1. Efficiency & Takeover Score Calculator
+      const calcTakeoverTool = () => {
+        const playing = Math.max(0, Number($('#tc-ccu').value) || 0);
+        const visits = Math.max(0, Number($('#tc-visits').value) || 0);
+        const likesPct = Math.max(0, Math.min(100, Number($('#tc-likes').value) || 0));
+        const staleDays = Math.max(0, Number($('#tc-stale').value) || 0);
+        const growth_7d = Number($('#tc-growth').value) || 0;
+        const creator_type = $('#tc-creator').value;
+        const fake = {
+          playing, visits,
+          up_votes: likesPct, down_votes: 100 - likesPct,
+          updated: new Date(Date.now() - staleDays * 86400e3).toISOString(),
+          creator_type, growth_7d,
+        };
+        const res = takeover(fake);
+        $('#tc-score').textContent = res.score;
+        $('#tc-score').style.color = res.score >= 70 ? 'var(--green)' : res.score >= 50 ? 'var(--purple)' : '';
+        $('#tc-eff').textContent = res.e != null ? res.e.toFixed(2) : '—';
+        $('#tc-verdict').textContent = res.e != null ? verdict(res.e) : 'Enter visits > 0';
+        $('#tc-size').textContent = playing >= 50 && playing <= 5000 ? 'Sweet spot ✓' : playing >= 20 && playing <= 15000 ? 'Borderline' : playing < 20 ? 'Too small' : 'Very large';
+        $('#tc-why').replaceChildren(...(res.why.length ? res.why.map(w => el('li', {}, w)) : [el('li', {}, 'Adjust stats above to see takeover signals')]));
+      };
+      ['#tc-ccu', '#tc-visits', '#tc-likes', '#tc-stale', '#tc-growth', '#tc-creator'].forEach(s => $(s).addEventListener('input', calcTakeoverTool));
+      calcTakeoverTool();
+
+      // 2. Quick Roblox Lookup
+      $('#tool-lookup-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const raw = $('#tl-input').value.trim(), note = $('#tl-note'), out = $('#tl-result');
+        const id = placeId(raw);
+        if (!id) return say(note, 'Paste a valid Roblox game link (roblox.com/games/…) or numeric Place ID.', true);
+        busy($('button[type=submit]', e.currentTarget), async () => {
+          say(note, 'Looking up game on Roblox…');
+          out.hidden = true;
+          for (let i = 0; i < 12; i++) {
+            const { data, error } = await sb.rpc('roblox_lookup', { place: Number(id) });
+            if (error) return say(note, friendly(error), true);
+            if (data && data.last_synced) {
+              const t = takeover(data);
+              const dupe = games.find(g => placeId(g.link) === String(data.place_id) || (g.universe_id && Number(g.universe_id) === Number(data.universe_id)));
+              say(note, dupe ? `Already on the dashboard (${STATUS[dupe.status]} · sent by ${byName(dupe)}).` : 'Fresh game — not on the dashboard yet ✓');
+              out.hidden = false;
+              out.replaceChildren(
+                el('div', { class: 'sug' },
+                  data.thumb_url && /^https:\/\//.test(data.thumb_url)
+                    ? el('a', { class: 'sug-thumb', href: `https://www.roblox.com/games/${data.place_id}`, target: '_blank', rel: 'noopener noreferrer' },
+                        el('img', { src: data.thumb_url, alt: data.name || '' }),
+                        el('span', { class: `score ${t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : ''}` }, t.score))
+                    : '',
+                  el('div', { class: 'sug-top' },
+                    data.thumb_url ? '' : el('span', { class: `score ${t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : ''}` }, t.score),
+                    el('div', { class: 'sug-title' },
+                      el('a', { href: `https://www.roblox.com/games/${data.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, data.name || 'Untitled', ' ↗'),
+                      el('small', {}, `${data.subgenre || data.genre || 'Other'} · by ${data.creator_name || 'Unknown'} (${data.creator_type || 'User'})`))),
+                  el('div', { class: 'sug-stats' },
+                    el('span', {}, el('small', {}, 'CCU'), el('b', {}, fmt(data.playing))),
+                    el('span', {}, el('small', {}, 'Visits'), el('b', {}, fmt(data.visits))),
+                    el('span', {}, el('small', {}, 'Efficiency'), el('b', {}, t.e != null ? t.e.toFixed(2) : '—')),
+                    el('span', {}, el('small', {}, 'Likes'), el('b', {}, likeText(data))),
+                    el('span', {}, el('small', {}, 'Updated'), el('b', {}, sinceText(t.days))),
+                    el('span', {}, el('small', {}, 'Takeover'), el('b', {}, `${t.score}/100`))),
+                  t.why.length ? el('ul', { class: 'why' }, t.why.map(w => el('li', {}, w))) : '',
+                  el('div', { class: 'row-btns' },
+                    isScout()
+                      ? el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: () => {
+                          sf.link.value = `https://www.roblox.com/games/${data.place_id}`;
+                          sf.name.value = (data.name || '').slice(0, 120);
+                          const gName = data.subgenre || data.genre || 'Other'; addGenre(gName); sf.genre.value = gName;
+                          sf.ccu.value = data.playing ?? ''; sf.visits.value = data.visits ?? ''; sf.universe_id.value = data.universe_id || '';
+                          liveEff(); location.hash = '#submit'; toast('Loaded into Submit a Game!');
+                        } }, 'LOAD INTO SUBMIT ↗')
+                      : el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(data, t) }, 'USE IN TRIAL DOSSIER ↗')))
+              );
+              return;
+            }
+            await new Promise(r => setTimeout(r, 1500));
+          }
+          say(note, 'Roblox was slow to respond — try pressing Look Up again in a few seconds.', true);
+        });
+      });
+
+      // 3. DevEx & Revenue Estimator
+      const calcDevEx = () => {
+        const gross = Math.max(0, Number($('#td-robux').value) || 0);
+        const cut = Math.max(0, Math.min(90, Number($('#td-cut').value) || 0));
+        const net = gross * (1 - cut / 100);
+        const usd = net * 0.0035;
+        const yr = usd * 12;
+        const money = n => '$' + Math.round(n).toLocaleString();
+        $('#td-net').textContent = fmt(net) + ' R$';
+        $('#td-usd').textContent = money(usd);
+        $('#td-yr').textContent = money(yr);
+      };
+      ['#td-robux', '#td-cut'].forEach(s => $(s).addEventListener('input', calcDevEx));
+      calcDevEx();
+
+      // 4. Outreach Opener Generator
+      const buildOpener = () => {
+        const dev = $('#to-dev').value.trim() || '[Developer]';
+        const game = $('#to-game').value.trim() || '[Game Name]';
+        const hook = $('#to-hook').value.trim() || 'the core loop and retention';
+        const tone = $('#to-tone').value;
+        const templates = {
+          warm: `Hey ${dev}! I've been playing ${game} and really liked ${hook}.\n\nI scout Roblox acquisitions for RUSHED — we acquire and invest in original games to scale them with regular updates and marketing. Would you ever be open to a quick chat about a potential acquisition or partnership?`,
+          casual: `Hey ${dev}, awesome work on ${game} — ${hook} stood out right away.\n\nI'm with RUSHED and we're actively acquiring promising Roblox games right now. No pressure at all, just wanted to ask if you'd ever consider selling or partnering on it?`,
+          followup: `Hey ${dev}, just floating this back up in case my last message got buried! Still really love what you built with ${game} — let me know if you're ever open to a quick chat with the RUSHED team.`,
+        };
+        $('#to-out').value = templates[tone] || templates.warm;
+      };
+      ['#to-dev', '#to-game', '#to-hook', '#to-tone'].forEach(s => $(s).addEventListener('input', buildOpener));
+      buildOpener();
+      $('#to-copy').addEventListener('click', async e => {
+        try { await navigator.clipboard.writeText($('#to-out').value); e.currentTarget.textContent = 'COPIED ✓'; setTimeout(() => { e.currentTarget.textContent = 'COPY MESSAGE'; }, 1800); } catch {}
+      });
+
+      // 5. Discord Bot Commands Reference
+      const cmds = [
+        ['/game <link or Place ID>', 'Live Roblox stats, Efficiency Factor, likes, update age & dashboard dupe check'],
+        ['/group <link or Group ID>', 'Group member count, Rank-255 owner profile, shout & public links'],
+        ['/groupgames <link or Group ID>', 'All public games owned by a Roblox group ranked by CCU & Efficiency'],
+        ['/socials <user, profile or game link>', 'Finds public Discord, X/Twitter, YouTube links & owned groups'],
+        ['/track <link or Place ID>', 'Tracks a game and posts alerts for updates and major CCU swings'],
+        ['/tracked', 'Shows every tracked game with live CCU delta and peak CCU'],
+        ['/untrack <link, ID, or name>', 'Stops tracking a Roblox game'],
+        ['/sync', 'Syncs your RUSHED Discord server role to your dashboard account immediately'],
+        ['/link <code>', 'Links your Discord account using a one-time code from My Account'],
+        ['/dashboard', 'Checks your linked dashboard role & gives a direct dashboard link'],
+      ];
+      $('#tool-cmds').replaceChildren(...cmds.map(([cmd, desc]) =>
+        el('div', { class: 'cmd-item' },
+          el('code', {}, cmd),
+          el('span', {}, desc),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async e => {
+            try { await navigator.clipboard.writeText(cmd.split(' ')[0]); e.currentTarget.textContent = 'COPIED ✓'; setTimeout(() => { e.currentTarget.textContent = 'COPY'; }, 1400); } catch {}
+          } }, 'COPY'))));
     }
 
     const approved = () => games.filter(g => g.status === 'approved');
