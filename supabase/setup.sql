@@ -1091,13 +1091,141 @@ select cron.schedule('rushed-roblox-sync', '*/5 * * * *', 'select public.roblox_
 
 -- Let the Discord bot receive instant updates (including previous role for two-way sync)
 alter table public.profiles replica identity full;
+
+-- =====================================================================
+-- LIVE DISCORD TICKETS & CUSTOM FORMS (Dashboard <-> Bot Bridge)
+-- =====================================================================
+create table if not exists public.discord_tickets (
+  channel_id        text primary key,
+  ticket_num        integer not null,
+  guild_id          text not null default '1573726328954294395',
+  channel_name      text,
+  opener_discord_id text not null,
+  opener_name       text not null,
+  opener_avatar     text,
+  department        text not null default 'support',
+  priority          text not null default 'normal',
+  subject           text,
+  details           text,
+  status            text not null default 'open' check (status in ('open','closed','deleted')),
+  claimed_by_id     text,
+  claimed_by_name   text,
+  escalated         boolean not null default false,
+  staff_thread_id   text,
+  close_reason      text,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+
+create table if not exists public.discord_ticket_messages (
+  id               bigint generated always as identity primary key,
+  channel_id       text not null references public.discord_tickets(channel_id) on delete cascade,
+  author_name      text not null,
+  author_avatar    text,
+  is_staff         boolean not null default false,
+  is_internal_note boolean not null default false,
+  content          text not null,
+  created_at       timestamptz not null default now()
+);
+create index if not exists dtm_channel_idx on public.discord_ticket_messages (channel_id, created_at);
+
+create table if not exists public.discord_ticket_actions (
+  id           bigint generated always as identity primary key,
+  channel_id   text not null references public.discord_tickets(channel_id) on delete cascade,
+  actor_id     uuid references public.profiles(id) on delete set null default auth.uid(),
+  actor_name   text not null,
+  action       text not null check (action in ('reply','note','claim','priority','close','reopen','promote','staff_thread','escalate')),
+  payload      jsonb not null default '{}'::jsonb,
+  status       text not null default 'pending' check (status in ('pending','done','error')),
+  error_msg    text,
+  created_at   timestamptz not null default now(),
+  processed_at timestamptz
+);
+create index if not exists dta_pending_idx on public.discord_ticket_actions (status, created_at);
+
+create table if not exists public.discord_forms (
+  id                text primary key check (id ~ '^[a-z0-9_-]{2,40}$'),
+  title             text not null check (char_length(title) between 2 and 100),
+  description       text not null default '',
+  button_label      text not null default 'Apply Now',
+  channel_id        text,
+  review_channel_id text,
+  ping_role_id      text,
+  reward_role_id    text,
+  questions         jsonb not null default '[]'::jsonb,
+  enabled           boolean not null default true,
+  post_requested_at timestamptz,
+  last_posted_at    timestamptz,
+  updated_by        uuid references public.profiles(id) on delete set null,
+  updated_at        timestamptz not null default now()
+);
+
+-- Pre-seed the official RUSHED Staff Application form (editable in Dashboard -> Tickets & Forms)
+insert into public.discord_forms (id, title, description, button_label, questions)
+values (
+  'staff-app',
+  'RUSHED Staff Application',
+  'Apply to join the RUSHED Staff team (Scout Lead, Management, or Community Mod). Answer honestly — Staff & Founders review every application.',
+  'Apply for Staff',
+  '[
+    {"label":"Roblox & Dashboard Username","placeholder":"e.g. kianmeister","style":"short","required":true},
+    {"label":"Role Applying For & Timezone","placeholder":"Scout Lead / Management / Mod + your timezone","style":"short","required":true},
+    {"label":"Previous Roblox Studio or Discord Staff Experience","placeholder":"List any servers, studios, or scouting experience","style":"paragraph","required":true},
+    {"label":"How active can you be each week?","placeholder":"e.g. 1-2 hours daily, mostly evenings","style":"short","required":true},
+    {"label":"Why should RUSHED pick you for Staff?","placeholder":"Tell us how you will help scouts and keep standards high","style":"paragraph","required":true}
+  ]'::jsonb
+) on conflict (id) do nothing;
+
+create table if not exists public.discord_form_submissions (
+  id               uuid primary key default gen_random_uuid(),
+  form_id          text not null references public.discord_forms(id) on delete cascade,
+  discord_id       text not null,
+  discord_tag      text not null,
+  discord_avatar   text,
+  answers          jsonb not null default '[]'::jsonb,
+  status           text not null default 'pending' check (status in ('pending','accepted','denied')),
+  reviewer_notes   text,
+  reviewed_by      uuid references public.profiles(id) on delete set null,
+  reviewed_at      timestamptz,
+  notify_requested boolean not null default false,
+  created_at       timestamptz not null default now()
+);
+create index if not exists dfs_form_idx on public.discord_form_submissions (form_id, created_at desc);
+
+alter table public.discord_tickets          enable row level security;
+alter table public.discord_ticket_messages  enable row level security;
+alter table public.discord_ticket_actions   enable row level security;
+alter table public.discord_forms            enable row level security;
+alter table public.discord_form_submissions enable row level security;
+
+drop policy if exists "staff reads tickets"      on public.discord_tickets;
+drop policy if exists "staff reads ticket msgs"  on public.discord_ticket_messages;
+drop policy if exists "staff manages ticket act" on public.discord_ticket_actions;
+drop policy if exists "staff manages forms"      on public.discord_forms;
+drop policy if exists "staff reviews form subs"  on public.discord_form_submissions;
+
+create policy "staff reads tickets"      on public.discord_tickets          for select to authenticated using (public.is_staff());
+create policy "staff reads ticket msgs"  on public.discord_ticket_messages  for select to authenticated using (public.is_staff());
+create policy "staff manages ticket act" on public.discord_ticket_actions   for all    to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy "staff manages forms"      on public.discord_forms            for all    to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy "staff reviews form subs"  on public.discord_form_submissions for all    to authenticated using (public.is_staff()) with check (public.is_staff());
+
+revoke all on public.discord_tickets, public.discord_ticket_messages, public.discord_ticket_actions, public.discord_forms, public.discord_form_submissions from anon, authenticated;
+grant select on public.discord_tickets, public.discord_ticket_messages to authenticated;
+grant select, insert on public.discord_ticket_actions to authenticated;
+grant select, insert, update, delete on public.discord_forms to authenticated;
+grant select, update on public.discord_form_submissions to authenticated;
+
 do $$
+declare tbl text;
 begin
-  if not exists (
-    select 1 from pg_publication_tables
-     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'profiles'
-  ) then
-    alter publication supabase_realtime add table public.profiles;
-  end if;
+  foreach tbl in array array['profiles','discord_ticket_actions','discord_forms','discord_form_submissions'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = tbl
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', tbl);
+    end if;
+  end loop;
 exception when others then null;
 end $$;

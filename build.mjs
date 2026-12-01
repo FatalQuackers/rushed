@@ -9,11 +9,11 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '39'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '40'; // bump to make browsers fetch fresh CSS/JS
 
 const FOUNDERS = [
-  { username: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
-  { username: 'kianmeister', role: 'Founder', branch: 'Toaster Productionz', fallbackUrl: 'https://www.roblox.com/search/users?keyword=kianmeister' },
+  { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
+  { username: 'FatalQuackers', robloxUsername: 'kianmeister', role: 'Founder', branch: 'Toaster Productionz', fallbackUrl: 'https://www.roblox.com/users/489642564/profile' },
 ];
 
 const BRANCH_CONFIG = [
@@ -21,7 +21,8 @@ const BRANCH_CONFIG = [
     id: '35022311',
     url: 'https://www.roblox.com/communities/35022311/Toaster-Productionz#!/about',
     fallbackName: 'Toaster Productionz',
-    fallbackOwner: 'kianmeister',
+    fallbackOwner: 'FatalQuackers',
+    displayOwner: 'FatalQuackers',
     fallbackDesc: 'Roblox development group under RUSHED.',
   },
   {
@@ -58,12 +59,12 @@ async function loadFoundersData() {
     const res = await fetchJson('https://users.roblox.com/v1/usernames/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ usernames: FOUNDERS.map(f => f.username), excludeBannedUsers: false }),
+      body: JSON.stringify({ usernames: FOUNDERS.map(f => f.robloxUsername), excludeBannedUsers: false }),
     });
     const byName = new Map((res.data || []).map(u => [u.requestedUsername.toLowerCase(), u]));
     const ids = [];
     for (const f of list) {
-      const hit = byName.get(f.username.toLowerCase());
+      const hit = byName.get(f.robloxUsername.toLowerCase());
       if (hit) {
         f.userId = String(hit.id);
         f.displayName = hit.displayName || hit.name;
@@ -104,7 +105,8 @@ async function loadBranchesData() {
         fetchJson(`https://games.roblox.com/v2/groups/${cfg.id}/games?accessFilter=Public&limit=50&sortOrder=Desc`).catch(() => ({ data: [] })),
       ]);
       if (g?.name) branch.name = g.name;
-      if (g?.owner?.username) branch.owner = g.owner.username;
+      if (cfg.displayOwner) branch.owner = cfg.displayOwner;
+      else if (g?.owner?.username) branch.owner = g.owner.username;
       if (g?.description && g.description.trim()) branch.description = g.description.trim();
       if (typeof g?.memberCount === 'number') branch.members = g.memberCount;
       branch.iconUrl = ic?.data?.[0]?.imageUrl || null;

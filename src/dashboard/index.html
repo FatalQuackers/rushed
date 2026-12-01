@@ -125,6 +125,7 @@
           <a href="#training" data-view="training"><i>◈</i><span class="nav-txt"><b>Scout Academy</b><small>Courses, drill &amp; trials</small></span><span class="badge" id="badge-training" hidden></span></a>
           <a href="#leaderboard" data-view="leaderboard"><i>▲</i><span class="nav-txt"><b>Leaderboard</b><small>Top scout rankings</small></span></a>
           <a href="#team" data-view="team"><i>☺</i><span class="nav-txt"><b>Team &amp; Roles</b><small>Members &amp; verification</small></span><span class="badge" id="badge-team" hidden></span></a>
+          <a href="#tickets" data-view="tickets" data-staff><i>🎫</i><span class="nav-txt"><b>Tickets &amp; Forms</b><small>Discord tickets &amp; staff apps</small></span><span class="badge" id="badge-tickets" hidden></span></a>
           <a href="#activity" data-view="activity" data-staff><i>⟲</i><span class="nav-txt"><b>Activity Log</b><small>Full team history</small></span></a>
           <a href="#settings" data-view="settings" data-owner><i>⚙</i><span class="nav-txt"><b>Owner Settings</b><small>Discord bot &amp; webhooks</small></span></a>
         </div>
@@ -495,6 +496,86 @@
         <div class="table team-table" role="table" aria-label="Team members">
           <div class="tr th" role="row"><span role="columnheader">Member</span><span role="columnheader">Discord</span><span role="columnheader">Roblox</span><span role="columnheader">Role</span><span role="columnheader">Status</span><span role="columnheader">Joined</span></div>
           <div id="team-rows" role="rowgroup"></div>
+        </div>
+      </section>
+
+      <!-- Tickets & Custom Forms (Staff+) -->
+      <section class="view" id="view-tickets" hidden aria-labelledby="h-tickets">
+        <header class="view-head">
+          <div>
+            <span class="eyebrow">STAFF OPERATIONS</span>
+            <h1 id="h-tickets">Tickets &amp; Custom Forms.</h1>
+            <p class="muted">Handle live Discord tickets right from the dashboard, or build and review custom Discord application forms (like Staff Applications).</p>
+          </div>
+        </header>
+
+        <div class="chips" id="tf-tabs" role="tablist" aria-label="Tickets and Forms sections">
+          <button type="button" data-tf-tab="tickets" aria-pressed="true">🎫 Live Discord Tickets</button>
+          <button type="button" data-tf-tab="forms" aria-pressed="false">📋 Custom Form Builder &amp; Applications</button>
+        </div>
+
+        <!-- Panel 1: Live Discord Tickets -->
+        <div class="train-panel" id="tf-panel-tickets">
+          <div class="chips" id="tkt-filter-chips">
+            <button type="button" data-tkf="open" aria-pressed="true">Open</button>
+            <button type="button" data-tkf="closed" aria-pressed="false">Closed</button>
+            <button type="button" data-tkf="all" aria-pressed="false">All</button>
+          </div>
+          <div class="ticket-split">
+            <div class="ticket-list" id="tkt-list"></div>
+            <div class="box" id="tkt-detail">
+              <p class="empty">Select a ticket on the left to read messages, reply directly into Discord, open a Staff Thread, or manage status.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Custom Form Builder & Applications -->
+        <div class="train-panel" id="tf-panel-forms" hidden>
+          <div class="grid-2">
+            <form class="box form" id="form-builder" novalidate>
+              <div class="box-head">
+                <b>Custom Discord Form Builder</b>
+                <div class="row-btns">
+                  <select id="fb-select" aria-label="Choose form to edit" style="min-height:34px;padding:4px 8px;width:auto"></select>
+                  <button type="button" class="btn btn-ghost btn-sm" id="fb-new">+ NEW</button>
+                </div>
+              </div>
+              <p class="muted small">Configure any form (like Staff Applications), then press <b>Post Form to Discord</b> — or run <code>/form-panel &lt;id&gt;</code> in any Discord channel.</p>
+              <div class="form-grid">
+                <label>Form ID (slug)<input name="id" required pattern="[a-z0-9_-]{2,40}" placeholder="e.g. staff-app"></label>
+                <label>Button label<input name="button_label" required maxlength="60" placeholder="Apply for Staff"></label>
+                <label class="span-2">Form title<input name="title" required maxlength="100" placeholder="RUSHED Staff Application"></label>
+              </div>
+              <label>Description (shown on Discord panel)<textarea name="description" rows="2" maxlength="800"></textarea></label>
+              <div class="form-grid">
+                <label>Post Channel ID <span class="opt">(for 1-click post)</span><input name="channel_id" placeholder="Discord channel ID"></label>
+                <label>Review Log Channel ID <span class="opt">(optional)</span><input name="review_channel_id" placeholder="Staff review channel ID"></label>
+                <label>Ping Role ID <span class="opt">(on new app)</span><input name="ping_role_id" placeholder="Staff/Founder role ID"></label>
+                <label>Auto-Reward Role ID <span class="opt">(on accept)</span><input name="reward_role_id" placeholder="Role ID granted on accept"></label>
+              </div>
+              <div class="box-head"><b>Questions (up to 5 — Discord modal limit)</b><span class="hint">Leave unused questions blank</span></div>
+              <div id="fb-questions" style="display:grid;gap:8px"></div>
+              <label class="check"><input type="checkbox" name="enabled" checked> Form accepts new submissions</label>
+              <div class="row-btns">
+                <button type="submit" class="btn btn-red">SAVE FORM ↗</button>
+                <button type="button" class="btn btn-discord" id="fb-post-now">POST FORM TO DISCORD ↗</button>
+                <button type="button" class="btn btn-ghost" id="fb-delete">DELETE</button>
+              </div>
+              <p class="note" id="fb-note" role="status"></p>
+            </form>
+
+            <div class="box">
+              <div class="box-head"><b>Submitted Applications</b><span class="hint" id="fsub-count"></span></div>
+              <div class="chips" id="fsub-chips">
+                <button type="button" data-fsf="pending" aria-pressed="true">Pending</button>
+                <button type="button" data-fsf="accepted" aria-pressed="false">Accepted</button>
+                <button type="button" data-fsf="denied" aria-pressed="false">Denied</button>
+                <button type="button" data-fsf="all" aria-pressed="false">All</button>
+              </div>
+              <div class="cards" id="fsub-list"></div>
+              <p class="empty" id="fsub-empty">No applications yet. Post your Staff Application form in Discord with /form-panel staff-app!</p>
+            </div>
+          </div>
         </div>
       </section>
 

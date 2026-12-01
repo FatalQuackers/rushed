@@ -111,6 +111,7 @@
     let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
     let trainingProg = [], trials = [];
+    let dTickets = [], dForms = [], dFormSubs = [];
     let loadedAt = 0, pendingPollTimer = null;
     const ROLES = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout', learning: 'Learning' };
     const OWNER = ['founder', 'co_founder'];
@@ -382,7 +383,7 @@
       }
     };
     async function loadAll() {
-      const [p, g, s, w, a, r, st, tp, tr, bs] = await Promise.all([
+      const [p, g, s, w, a, r, st, tp, tr, bs, dt, df, dfs] = await Promise.all([
         sb.from('profiles').select(PROFILE_COLS).order('created_at'),
         fetchAll(() => sb.from('games').select('*').order('created_at', { ascending: false })),
         sb.rpc('game_growth'),
@@ -393,6 +394,9 @@
         sb.from('training_progress').select('*'),
         sb.from('trial_submissions').select('*').order('created_at', { ascending: false }).limit(200),
         sb.rpc('discord_bot_status'),
+        sb.from('discord_tickets').select('*').order('updated_at', { ascending: false }).limit(150),
+        sb.from('discord_forms').select('*').order('id'),
+        sb.from('discord_form_submissions').select('*').order('created_at', { ascending: false }).limit(200),
       ]);
       const err = [p, g, s, w, a].find(x => x.error);
       if (err) { toast(friendly(err.error), true); return; }
@@ -408,6 +412,9 @@
       trainingProg = tp.error ? [] : tp.data;
       trials = tr.error ? [] : tr.data;
       botStatus = bs.error ? null : bs.data;
+      dTickets = dt.error ? [] : dt.data;
+      dForms = df.error ? [] : df.data;
+      dFormSubs = dfs.error ? [] : dfs.data;
       me = member(me.id) || me;
       if (isOwner()) { const { data } = await sb.rpc('member_emails'); emails = new Map((data || []).map(x => [x.id, x.email])); }
       loadedAt = Date.now();
@@ -430,7 +437,7 @@
     const views = $$('.view').map(v => v.id.replace('view-', ''));
     const allowed = v => views.includes(v)
       && !(v === 'settings' && !isOwner())
-      && !(v === 'activity' && !isStaff())
+      && !((v === 'activity' || v === 'tickets') && !isStaff())
       && !(['submit', 'submissions', 'outreach'].includes(v) && !isScout());
     function go() {
       if (!me || appView.hidden) return;
@@ -465,7 +472,10 @@
       const myDrillDone = trainingProg.some(p => p.user_id === me.id && p.module_id === DRILL_ID && p.completed);
       const trainBadge = isStaff() ? pendingTrials : isLearning() ? Math.max(0, (COURSES.length - myDoneCourses) + (myDrillDone ? 0 : 1)) : 0;
       $('#badge-training').textContent = trainBadge; $('#badge-training').hidden = !trainBadge;
-      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderActivity(); renderAccount();
+      const openTicketsCount = dTickets.filter(t => t.status === 'open').length + dFormSubs.filter(s => s.status === 'pending').length;
+      const bTkt = $('#badge-tickets');
+      if (bTkt) { bTkt.textContent = openTicketsCount; bTkt.hidden = !(isStaff() && openTicketsCount); }
+      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderActivity(); renderAccount();
       if (isOwner()) renderSettings();
     }
 
@@ -1646,6 +1656,230 @@
     }
 
     function renderActivity() { if (isStaff()) $('#feed-full').replaceChildren(...activity.map(feedRow)); }
+
+    /* ---------- Live Discord Tickets & Custom Form Builder (Staff+) ---------- */
+    let tfTab = 'tickets', tktFilter = 'open', activeTktId = null, fsubFilter = 'pending', editingFormId = 'staff-app', tfBound = false;
+    const PRIO_EMOJI = { low: '🟢', normal: '🟡', high: '🟠', urgent: '🔴' };
+
+    const queueTicketAction = async (channel_id, action, payload = {}, okMsg = 'Sent to Discord bot!') => {
+      const { error } = await sb.from('discord_ticket_actions').insert({
+        channel_id, actor_id: me.id, actor_name: me.username, action, payload,
+      });
+      if (error) { toast(friendly(error), true); return false; }
+      toast(okMsg);
+      setTimeout(async () => { await loadAll(); renderTicketsAndForms(); }, 1800);
+      return true;
+    };
+
+    const loadTicketDetail = async chId => {
+      activeTktId = chId;
+      const box = $('#tkt-detail');
+      const t = dTickets.find(x => x.channel_id === chId);
+      if (!t) { box.replaceChildren(el('p', { class: 'empty' }, 'Select a ticket on the left.')); return; }
+      const { data: msgs } = await sb.from('discord_ticket_messages').select('*').eq('channel_id', chId).order('created_at', { ascending: true }).limit(200);
+      if (activeTktId !== chId) return;
+
+      const replyIn = el('textarea', { rows: 2, maxlength: 1800, placeholder: 'Type a reply to send directly into this Discord ticket, or save as a private Staff note…' });
+      const prioSel = el('select', { 'aria-label': 'Priority', style: 'min-height:34px;padding:4px 8px;width:auto', onchange: e => queueTicketAction(chId, 'priority', { level: e.target.value }, `Priority → ${e.target.value}`) },
+        [['low', '🟢 Low'], ['normal', '🟡 Normal'], ['high', '🟠 High'], ['urgent', '🔴 Urgent']].map(([k, l]) => el('option', { value: k, selected: t.priority === k }, l)));
+
+      const feed = el('div', { class: 'ticket-feed' },
+        ...(msgs && msgs.length
+          ? msgs.map(m => el('div', { class: `tmsg${m.is_internal_note ? ' internal' : m.is_staff ? ' staff' : ''}` },
+              el('div', { class: 'tmsg-head' }, el('b', {}, m.is_internal_note ? `🔒 Staff Note · ${m.author_name}` : m.author_name), el('span', {}, ago(m.created_at))),
+              el('p', {}, m.content)))
+          : [el('p', { class: 'empty' }, 'No messages mirrored yet. Messages posted in Discord appear here automatically.')]));
+
+      box.replaceChildren(
+        el('div', { class: 'box-head' },
+          el('div', {},
+            el('span', { class: 'eyebrow' }, `TICKET #${String(t.ticket_num).padStart(3, '0')} · ${t.department.toUpperCase()} · ${t.status.toUpperCase()}`),
+            el('h2', { style: 'font-size:22px;margin-top:4px' }, `${PRIO_EMOJI[t.priority] || '🟡'} ${t.opener_name}`)),
+          el('div', { class: 'row-btns' },
+            prioSel,
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'claim', {}, 'Updated ticket claim.') }, t.claimed_by_name ? `CLAIMED (${t.claimed_by_name})` : '✋ CLAIM'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'staff_thread', {}, 'Creating private Staff Thread in Discord…') }, '🧵 STAFF THREAD'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'escalate', {}, 'Escalated to Owners!') }, '🚨 ESCALATE'),
+            el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => queueTicketAction(chId, 'promote', {}, 'Promoting opener to Scout (Discord + Website)…') }, '⬆️ PROMOTE → SCOUT'),
+            t.status === 'open'
+              ? el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: () => queueTicketAction(chId, 'close', { reason: `Closed via Dashboard by ${me.username}` }, 'Locking ticket in Discord…') }, '🔒 CLOSE')
+              : el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => queueTicketAction(chId, 'reopen', {}, 'Reopening ticket in Discord…') }, '🔓 REOPEN'))),
+        el('p', { class: 'muted small' }, `${t.subject || ''}${t.details ? ` — ${t.details}` : ''}`),
+        feed,
+        replyIn,
+        el('div', { class: 'row-btns' },
+          el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: async () => {
+            const text = replyIn.value.trim(); if (!text) return;
+            if (await queueTicketAction(chId, 'reply', { text }, 'Reply sent to Discord!')) { replyIn.value = ''; setTimeout(() => loadTicketDetail(chId), 1500); }
+          } }, 'SEND REPLY TO DISCORD ↗'),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async () => {
+            const text = replyIn.value.trim(); if (!text) return;
+            if (await queueTicketAction(chId, 'note', { text }, 'Private Staff note saved!')) { replyIn.value = ''; setTimeout(() => loadTicketDetail(chId), 1500); }
+          } }, 'ADD PRIVATE STAFF NOTE 🔒'),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => loadTicketDetail(chId) }, 'REFRESH ↻'))
+      );
+      feed.scrollTop = feed.scrollHeight;
+    };
+
+    const fillFormBuilder = formObj => {
+      const fb = $('#form-builder');
+      if (!fb) return;
+      const f = formObj || { id: '', title: '', description: '', button_label: 'Apply Now', channel_id: '', review_channel_id: '', ping_role_id: '', reward_role_id: '', enabled: true, questions: [] };
+      fb.id.value = f.id || '';
+      fb.id.readOnly = !!formObj;
+      fb.title.value = f.title || '';
+      fb.description.value = f.description || '';
+      fb.button_label.value = f.button_label || 'Apply Now';
+      fb.channel_id.value = f.channel_id || '';
+      fb.review_channel_id.value = f.review_channel_id || '';
+      fb.ping_role_id.value = f.ping_role_id || '';
+      fb.reward_role_id.value = f.reward_role_id || '';
+      fb.enabled.checked = f.enabled !== false;
+      const qs = Array.isArray(f.questions) ? f.questions : [];
+      const qBox = $('#fb-questions');
+      qBox.replaceChildren(...[0, 1, 2, 3, 4].map(i => {
+        const q = qs[i] || {};
+        return el('div', { class: 'q-row' },
+          el('input', { name: `q_label_${i}`, value: q.label || '', maxlength: 45, placeholder: `Question ${i + 1}${i === 0 ? ' (required)' : ' (optional)'}` }),
+          el('select', { name: `q_style_${i}` },
+            el('option', { value: 'short', selected: q.style !== 'paragraph' }, 'Short line'),
+            el('option', { value: 'paragraph', selected: q.style === 'paragraph' }, 'Paragraph')));
+      }));
+    };
+
+    function bindTicketsAndForms() {
+      if (tfBound) return;
+      tfBound = true;
+      $$('#tf-tabs button').forEach(b => b.addEventListener('click', () => {
+        tfTab = b.dataset.tfTab;
+        $$('#tf-tabs button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        $('#tf-panel-tickets').hidden = tfTab !== 'tickets';
+        $('#tf-panel-forms').hidden = tfTab !== 'forms';
+        renderTicketsAndForms();
+      }));
+      $$('#tkt-filter-chips button').forEach(b => b.addEventListener('click', () => {
+        tktFilter = b.dataset.tkf;
+        $$('#tkt-filter-chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        renderTicketsAndForms();
+      }));
+      $$('#fsub-chips button').forEach(b => b.addEventListener('click', () => {
+        fsubFilter = b.dataset.fsf;
+        $$('#fsub-chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        renderTicketsAndForms();
+      }));
+      $('#fb-select').addEventListener('change', e => {
+        editingFormId = e.target.value;
+        fillFormBuilder(dForms.find(x => x.id === editingFormId) || null);
+      });
+      $('#fb-new').addEventListener('click', () => {
+        editingFormId = null;
+        fillFormBuilder(null);
+        $('#form-builder').id.focus();
+      });
+      const readBuilderForm = () => {
+        const fb = $('#form-builder'), msg = $('#fb-note');
+        const id = fb.id.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        const title = fb.title.value.trim();
+        if (!/^[a-z0-9_-]{2,40}$/.test(id)) { say(msg, 'Form ID must be 2–40 lowercase letters, numbers, - or _.', true); return null; }
+        if (!title) { say(msg, 'Add a Form Title.', true); return null; }
+        const questions = [];
+        for (let i = 0; i < 5; i++) {
+          const label = fb[`q_label_${i}`].value.trim();
+          if (label) questions.push({ label, style: fb[`q_style_${i}`].value, required: true, placeholder: '' });
+        }
+        if (!questions.length) { say(msg, 'Add at least 1 question.', true); return null; }
+        return {
+          id, title, description: fb.description.value.trim(),
+          button_label: fb.button_label.value.trim() || 'Apply Now',
+          channel_id: fb.channel_id.value.trim() || null,
+          review_channel_id: fb.review_channel_id.value.trim() || null,
+          ping_role_id: fb.ping_role_id.value.trim() || null,
+          reward_role_id: fb.reward_role_id.value.trim() || null,
+          enabled: fb.enabled.checked, questions,
+          updated_by: me.id, updated_at: new Date().toISOString(),
+        };
+      };
+      $('#form-builder').addEventListener('submit', e => {
+        e.preventDefault();
+        const row = readBuilderForm(); if (!row) return;
+        busy($('button[type=submit]', e.currentTarget), async () => {
+          const ok = await run(sb.from('discord_forms').upsert(row, { onConflict: 'id' }), `Saved form "${row.title}"!`);
+          if (ok) { editingFormId = row.id; say($('#fb-note'), `Saved! Use /form-panel ${row.id} in Discord or press POST FORM TO DISCORD.`); }
+        });
+      });
+      $('#fb-post-now').addEventListener('click', e => {
+        const row = readBuilderForm(); if (!row) return;
+        if (!row.channel_id || !/^\d{17,22}$/.test(row.channel_id)) {
+          return say($('#fb-note'), 'Paste a numeric Discord Post Channel ID first (or run /form-panel ' + row.id + ' directly in Discord).', true);
+        }
+        busy(e.currentTarget, async () => {
+          row.post_requested_at = new Date().toISOString();
+          const ok = await run(sb.from('discord_forms').upsert(row, { onConflict: 'id' }), 'Queued form panel post to Discord!');
+          if (ok) { editingFormId = row.id; say($('#fb-note'), 'Sent! The Discord bot is posting the form panel into that channel right now.'); }
+        });
+      });
+      $('#fb-delete').addEventListener('click', () => {
+        if (!editingFormId) return;
+        if (!confirm(`Delete form "${editingFormId}" and its submissions?`)) return;
+        run(sb.from('discord_forms').delete().eq('id', editingFormId), 'Form deleted.').then(ok => {
+          if (ok) { editingFormId = dForms[0]?.id || null; fillFormBuilder(dForms[0] || null); }
+        });
+      });
+    }
+
+    function renderTicketsAndForms() {
+      if (!isStaff()) return;
+      bindTicketsAndForms();
+
+      // Render Tickets list
+      const shownT = dTickets.filter(t => tktFilter === 'all' || t.status === tktFilter);
+      $('#tkt-list').replaceChildren(...(shownT.length
+        ? shownT.map(t => el('button', {
+            type: 'button',
+            class: `ticket-item${activeTktId === t.channel_id ? ' active' : ''}`,
+            onclick: () => { loadTicketDetail(t.channel_id); renderTicketsAndForms(); },
+          },
+          el('div', { class: 'sub-top' },
+            el('b', {}, `${PRIO_EMOJI[t.priority] || '🟡'} #${String(t.ticket_num).padStart(3, '0')} · ${t.opener_name}`),
+            pill(t.status === 'open' ? 'approved' : 'suspended', t.status)),
+          el('small', {}, `${t.department} · ${t.claimed_by_name ? `Claimed: ${t.claimed_by_name}` : 'Unclaimed'} · ${ago(t.updated_at || t.created_at)}`)))
+        : [el('p', { class: 'empty' }, 'No Discord tickets match this filter yet. Open a ticket in Discord or run /ticket-convert inside an open ticket!')]));
+      if (activeTktId && shownT.some(t => t.channel_id === activeTktId)) loadTicketDetail(activeTktId);
+
+      // Render Form Builder selector
+      const sel = $('#fb-select');
+      const curVal = editingFormId && dForms.some(f => f.id === editingFormId) ? editingFormId : (dForms[0]?.id || '');
+      sel.replaceChildren(...(dForms.length ? dForms.map(f => el('option', { value: f.id, selected: f.id === curVal }, `${f.title} (${f.id})`)) : [el('option', { value: '' }, 'New form')]));
+      if (!document.activeElement || !$('#form-builder').contains(document.activeElement)) {
+        if (curVal && editingFormId !== null) {
+          editingFormId = curVal;
+          fillFormBuilder(dForms.find(f => f.id === curVal));
+        } else if (!$('#fb-questions').children.length) {
+          fillFormBuilder(null);
+        }
+      }
+
+      // Render Form Submissions
+      const shownSubs = dFormSubs.filter(s => fsubFilter === 'all' || s.status === fsubFilter);
+      $('#fsub-count').textContent = `${dFormSubs.filter(s => s.status === 'pending').length} pending · ${dFormSubs.length} total`;
+      $('#fsub-list').replaceChildren(...shownSubs.map(s => {
+        const fMeta = dForms.find(f => f.id === s.form_id);
+        const notesIn = el('textarea', { rows: 2, maxlength: 600, placeholder: 'Decision feedback (DM\'d to applicant on Accept/Deny)' }, s.reviewer_notes || '');
+        const decide = status => run(sb.from('discord_form_submissions').update({
+          status, reviewer_notes: notesIn.value.trim() || null, reviewed_by: me.id, reviewed_at: new Date().toISOString(), notify_requested: true,
+        }).eq('id', s.id), status === 'accepted' ? 'Application accepted! Bot will DM applicant & assign role.' : 'Application denied.');
+        const ans = Array.isArray(s.answers) ? s.answers : [];
+        return el('article', { class: `sub ${s.status === 'accepted' ? 'approved' : s.status === 'denied' ? 'rejected' : 'pending'}` },
+          el('div', { class: 'sub-top' }, pill(s.status === 'accepted' ? 'approved' : s.status === 'denied' ? 'rejected' : 'pending', s.status), el('span', {}, `${fMeta ? fMeta.title : s.form_id} · ${ago(s.created_at)}`)),
+          el('h3', {}, s.discord_tag),
+          ...ans.map(a => el('p', {}, el('b', {}, `${a.q}: `), a.a)),
+          notesIn,
+          el('div', { class: 'row-btns' },
+            el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => decide('accepted') }, 'ACCEPT ✓'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => decide('denied') }, 'DENY')));
+      }));
+      $('#fsub-empty').hidden = shownSubs.length > 0;
+    }
 
     /* ---------- account ---------- */
     function renderAccount() {
