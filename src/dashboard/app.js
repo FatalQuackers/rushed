@@ -106,7 +106,8 @@
   function initApp() {
     /* ---------- state ---------- */
     const PROFILE_COLS = 'id,username,discord,discord_id,discord_avatar,discord_synced_at,discord_sync_requested_at,discord_sync_note,roblox,role,status,created_at,approved_at';
-    const RBX_COLS = 'universe_id,place_id,name,creator_name,creator_type,genre,subgenre,playing,visits,favorites,up_votes,down_votes,created,updated,growth_7d,sources,last_synced,dismissed_by,dismissed_at';
+    const RBX_COLS = 'universe_id,place_id,name,creator_name,creator_type,genre,subgenre,playing,visits,favorites,up_votes,down_votes,created,updated,growth_7d,sources,last_synced,thumb_url,dismissed_by,dismissed_at';
+    const RBX_COLS_LEGACY = 'universe_id,place_id,name,creator_name,creator_type,genre,subgenre,playing,visits,favorites,up_votes,down_votes,created,updated,growth_7d,sources,last_synced,dismissed_by,dismissed_at';
     let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
     let trainingProg = [], trials = [];
@@ -395,7 +396,13 @@
       if (err) { toast(friendly(err.error), true); return; }
       team = p.data; games = g.data; activity = a.data; watch = new Set(w.data.map(x => x.game_id));
       growthBy = new Map((s.data || []).map(x => [x.game_id, x]));
-      rbx = r.error ? [] : r.data; rbxStatus = st.error ? null : st.data;
+      if (r.error) {
+        const fb = await fetchAll(() => sb.from('roblox_games').select(RBX_COLS_LEGACY).gte('playing', 10).not('last_synced', 'is', null).order('universe_id'));
+        rbx = fb.error ? [] : fb.data;
+      } else {
+        rbx = r.data;
+      }
+      rbxStatus = st.error ? null : st.data;
       trainingProg = tp.error ? [] : tp.data;
       trials = tr.error ? [] : tr.data;
       botStatus = bs.error ? null : bs.data;
@@ -528,15 +535,26 @@
       gs.value = genres.includes(cur) ? cur : '';
       const list = filteredGems();
       const best = Math.max(1, ...gems.map(eff));
-      $('#gems-rows').replaceChildren(...list.map(g => el('div', { class: 'tr', role: 'row' },
-        el('span', { class: 'g-name', role: 'cell' }, openBtn(g, ''), el('small', { class: 'hint' }, `by ${byName(g)}${g.rating ? ' · ' + stars(g.rating) : ''}`), socials(g)),
-        el('span', { role: 'cell', 'data-label': 'Genre' }, g.genre),
-        el('span', { role: 'cell', 'data-label': 'CCU' }, fmt(g.ccu)),
-        el('span', { role: 'cell', 'data-label': 'Visits' }, fmt(g.visits)),
-        el('span', { role: 'cell', class: 'eff', 'data-label': 'Efficiency' }, eff(g).toFixed(1), el('i', { style: `--w:${Math.max(6, (eff(g) / best) * 100).toFixed(0)}%`, 'aria-hidden': 'true' })),
-        el('span', { role: 'cell', 'data-label': 'Growth 7d' }, growthEl(growth(g))),
-        el('span', { role: 'cell', 'data-label': 'Outreach' }, pill(g.contact_status, CONTACT[g.contact_status])),
-        el('span', { role: 'cell', class: 'actions' }, starBtn(g), el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openGame(g.id) }, 'OPEN')))));
+      const thumbOf = g => {
+        const match = rbx.find(r => (g.universe_id && Number(r.universe_id) === Number(g.universe_id)) || String(r.place_id) === placeId(g.link));
+        return match && match.thumb_url && /^https:\/\//.test(match.thumb_url) ? match.thumb_url : null;
+      };
+      $('#gems-rows').replaceChildren(...list.map(g => {
+        const thumb = thumbOf(g);
+        return el('div', { class: 'tr', role: 'row' },
+          el('span', { class: 'g-name', role: 'cell' },
+            el('div', { class: 'g-row-head' },
+              thumb ? el('img', { class: 'mini-thumb', src: thumb, alt: '', loading: 'lazy' }) : '',
+              el('div', { class: 'g-name' }, openBtn(g, ''), el('small', { class: 'hint' }, `by ${byName(g)}${g.rating ? ' · ' + stars(g.rating) : ''}`))),
+            socials(g)),
+          el('span', { role: 'cell', 'data-label': 'Genre' }, g.genre),
+          el('span', { role: 'cell', 'data-label': 'CCU' }, fmt(g.ccu)),
+          el('span', { role: 'cell', 'data-label': 'Visits' }, fmt(g.visits)),
+          el('span', { role: 'cell', class: 'eff', 'data-label': 'Efficiency' }, eff(g).toFixed(1), el('i', { style: `--w:${Math.max(6, (eff(g) / best) * 100).toFixed(0)}%`, 'aria-hidden': 'true' })),
+          el('span', { role: 'cell', 'data-label': 'Growth 7d' }, growthEl(growth(g))),
+          el('span', { role: 'cell', 'data-label': 'Outreach' }, pill(g.contact_status, CONTACT[g.contact_status])),
+          el('span', { role: 'cell', class: 'actions' }, starBtn(g), el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openGame(g.id) }, 'OPEN')));
+      }));
       $('#gems-empty').textContent = gems.length ? 'No games match those filters.' : 'No approved games yet. Once a submission is approved it shows up here.';
       $('#gems-empty').hidden = list.length > 0;
     }
@@ -574,28 +592,35 @@
         .sort((a, b) => sort === 'eff' ? (b.t.e || 0) - (a.t.e || 0) : sort === 'ccu' ? b.r.playing - a.r.playing : sort === 'growth' ? (b.r.growth_7d ?? -1e9) - (a.r.growth_7d ?? -1e9)
           : sort === 'stale' ? (b.t.days || 0) - (a.t.days || 0) : b.t.score - a.t.score);
       $('#s-count').textContent = `${list.length} game${list.length === 1 ? '' : 's'}`;
-      $('#suggest').replaceChildren(...list.slice(0, 120).map(({ r, t }) => el('article', { class: 'sug' },
-        el('div', { class: 'sug-top' },
-          el('span', { class: `score ${t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : ''}`, title: 'Takeover score out of 100' }, t.score),
-          el('div', { class: 'sug-title' }, el('a', { href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled', ' ↗'),
-            el('small', {}, [r.subgenre || r.genre, r.creator_name ? `by ${r.creator_name}${r.creator_type === 'Group' ? ' (group)' : ''}` : ''].filter(Boolean).join(' · ')))),
-        el('div', { class: 'sug-stats' },
-          el('span', {}, el('small', {}, 'CCU'), el('b', {}, fmt(r.playing))),
-          el('span', {}, el('small', {}, 'Visits'), el('b', {}, fmt(r.visits))),
-          el('span', {}, el('small', {}, 'Efficiency'), el('b', {}, t.e != null ? t.e.toFixed(1) : '—')),
-          el('span', {}, el('small', {}, 'Likes'), el('b', {}, likeText(r))),
-          el('span', {}, el('small', {}, 'Updated'), el('b', {}, sinceText(t.days))),
-          el('span', {}, el('small', {}, 'Growth 7d'), growthEl(r.growth_7d == null ? null : Number(r.growth_7d)))),
-        t.why.length ? el('ul', { class: 'why' }, t.why.map(w => el('li', {}, w))) : '',
-        el('div', { class: 'row-btns' }, isScout()
-          ? [
-              el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'ADD TO REVIEW ↗' : 'SUBMIT ↗'),
-              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'UNHIDE' : 'HIDE'),
-            ]
-          : [
-              el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(r, t) }, 'PRACTICE IN TRIAL ↗'),
-              el('span', { class: 'hint' }, 'View-only (Learning)'),
-            ]))));
+      $('#suggest').replaceChildren(...list.slice(0, 120).map(({ r, t }) => {
+        const hasThumb = !!(r.thumb_url && /^https:\/\//.test(r.thumb_url));
+        const scoreBadge = el('span', { class: `score ${t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : ''}`, title: 'Takeover score out of 100' }, t.score);
+        return el('article', { class: 'sug' },
+          hasThumb ? el('a', { class: 'sug-thumb', href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' },
+            el('img', { src: r.thumb_url, alt: r.name || 'Roblox game thumbnail', loading: 'lazy' }),
+            scoreBadge) : '',
+          el('div', { class: 'sug-top' },
+            hasThumb ? '' : scoreBadge,
+            el('div', { class: 'sug-title' }, el('a', { href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled', ' ↗'),
+              el('small', {}, [r.subgenre || r.genre, r.creator_name ? `by ${r.creator_name}${r.creator_type === 'Group' ? ' (group)' : ''}` : ''].filter(Boolean).join(' · ')))),
+          el('div', { class: 'sug-stats' },
+            el('span', {}, el('small', {}, 'CCU'), el('b', {}, fmt(r.playing))),
+            el('span', {}, el('small', {}, 'Visits'), el('b', {}, fmt(r.visits))),
+            el('span', {}, el('small', {}, 'Efficiency'), el('b', {}, t.e != null ? t.e.toFixed(1) : '—')),
+            el('span', {}, el('small', {}, 'Likes'), el('b', {}, likeText(r))),
+            el('span', {}, el('small', {}, 'Updated'), el('b', {}, sinceText(t.days))),
+            el('span', {}, el('small', {}, 'Growth 7d'), growthEl(r.growth_7d == null ? null : Number(r.growth_7d)))),
+          t.why.length ? el('ul', { class: 'why' }, t.why.map(w => el('li', {}, w))) : '',
+          el('div', { class: 'row-btns' }, isScout()
+            ? [
+                el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'ADD TO REVIEW ↗' : 'SUBMIT ↗'),
+                el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'UNHIDE' : 'HIDE'),
+              ]
+            : [
+                el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(r, t) }, 'PRACTICE IN TRIAL ↗'),
+                el('span', { class: 'hint' }, 'View-only (Learning)'),
+              ]));
+      }));
       $('#suggest-empty').hidden = list.length > 0;
       $('#suggest-empty').textContent = rbx.length ? 'No games match those filters.' : 'No Roblox data yet. The scan runs every 5 minutes, so check back shortly.';
     }
@@ -1605,10 +1630,13 @@
       const g = games.find(x => x.id === id); if (!g) return;
       openId = id;
       const since = new Date(Date.now() - 45 * 86400e3).toISOString();
-      const [h, rb] = await Promise.all([
+      const [h, rb0] = await Promise.all([
         sb.from('game_stats').select('ccu,visits,recorded_at').eq('game_id', g.id).gte('recorded_at', since).order('recorded_at', { ascending: false }).limit(1000),
         g.universe_id ? sb.from('roblox_games').select(RBX_COLS).eq('universe_id', g.universe_id).maybeSingle() : Promise.resolve({ data: null }),
       ]);
+      const rb = rb0.error && g.universe_id
+        ? await sb.from('roblox_games').select(RBX_COLS_LEGACY).eq('universe_id', g.universe_id).maybeSingle()
+        : rb0;
       if (openId !== id) return;
       const hist = (h.data || []).reverse();
       const live = rb.data;
@@ -1620,6 +1648,7 @@
       $('#dlg-sub').replaceChildren(`Sent by ${byName(g)} · ${ago(g.created_at)}`, g.reviewed_by ? ` · reviewed by ${nameOf(g.reviewed_by)}` : '');
       const body = $('#dlg-body');
       const sections = [
+        live && live.thumb_url && /^https:\/\//.test(live.thumb_url) ? el('img', { class: 'dlg-thumb', src: live.thumb_url, alt: g.name }) : '',
         el('div', { class: 'row-btns' }, socials(g), starBtnDlg(g)),
         el('div', { class: 'metrics' },
           metric('CCU', fmt(g.ccu), `updated ${ago(hist.length ? hist[hist.length - 1].recorded_at : g.updated_at)}`),

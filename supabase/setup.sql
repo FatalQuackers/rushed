@@ -798,9 +798,11 @@ create table if not exists public.roblox_games (
   first_seen    timestamptz not null default now(),
   last_seen     timestamptz not null default now(),
   last_synced   timestamptz,
+  thumb_url     text,
   dismissed_by  uuid references public.profiles(id) on delete set null,
   dismissed_at  timestamptz
 );
+alter table public.roblox_games add column if not exists thumb_url text;
 create index if not exists roblox_games_place_idx on public.roblox_games (place_id);
 create index if not exists roblox_games_sync_idx on public.roblox_games (last_synced nulls first);
 
@@ -873,6 +875,23 @@ begin
     perform roblox_get('https://games.roblox.com/v1/games?universeIds=' || array_to_string(ids, ','), 'details', jsonb_build_object('ids', to_jsonb(ids)));
     n := n + 1;
   end loop;
+  -- fetch 16:9 Roblox game thumbnails for any synced games missing thumb_url
+  n := 0;
+  loop
+    exit when n >= 6;
+    select array_agg(universe_id) into ids from (
+      select r.universe_id from roblox_games r
+       where r.thumb_url is null and r.last_synced is not null
+         and not exists (select 1 from roblox_requests q where q.kind = 'thumbs' and q.meta->'ids' @> to_jsonb(r.universe_id))
+       order by (exists (select 1 from games g where g.universe_id = r.universe_id)) desc, r.playing desc
+       limit 50) t;
+    exit when ids is null;
+    perform roblox_get(
+      'https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=' || array_to_string(ids, ',') || '&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false',
+      'thumbs', jsonb_build_object('ids', to_jsonb(ids))
+    );
+    n := n + 1;
+  end loop;
 end $$;
 
 -- Read whatever Roblox has answered so far.
@@ -930,6 +949,14 @@ begin
         select d.id, coalesce((g->>'playing')::int, 0), coalesce((g->>'visits')::bigint, d.visits), null
           from games d where d.universe_id = uid
            and not exists (select 1 from game_stats s where s.game_id = d.id and s.recorded_at > now() - interval '50 minutes');
+      end loop;
+
+    elsif q.kind = 'thumbs' then
+      for g in select x from jsonb_path_query(body, '$.data[*]') x loop
+        uid := (g->>'universeId')::bigint;
+        continue when uid is null;
+        update roblox_games set thumb_url = coalesce(nullif(g#>>'{thumbnails,0,imageUrl}', ''), thumb_url)
+         where universe_id = uid;
       end loop;
 
     elsif q.kind in ('place', 'lookup') then
