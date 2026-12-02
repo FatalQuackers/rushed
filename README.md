@@ -77,6 +77,10 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 - `/form-list` — List all custom forms configured on the Dashboard
 - Staff can build/edit custom forms (up to 5 questions, target channel, review channel, ping role, auto-reward role on Accept) and accept/deny applications from either Discord or the Dashboard.
 
+**Founder-Only Anonymous Bot Messenger (`Dashboard → Bot Messenger`)**
+- Strictly visible & accessible **only to Founders** (enforced in both UI and PostgreSQL RLS).
+- Send anonymous plain text or styled embed messages directly from the RUSHED bot to a specific user (DM), all Learners, all Scouts, all Staff, any Discord Role ID (DMs every member with that role), or any Discord Channel ID — with zero sender attribution.
+
 **Multi-Server Welcome System (Works in ANY server you invite the bot to)**
 - `/welcome-setup [channel] [title] [message] [footer] [color] [autorole]` — Configure classic Rushed Studio welcome embeds (with member avatar thumbnail + optional auto-role on join) per server
 - `/welcome-test` — Post a live preview welcome card in the configured welcome channel

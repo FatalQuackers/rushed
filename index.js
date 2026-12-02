@@ -39,6 +39,7 @@ import {
 } from './tickets.js';
 import { formCommands, handleFormInteraction, processPendingFormWork } from './forms.js';
 import { handleWelcomeInteraction, handleWelcomeMember, welcomeCommands } from './welcome.js';
+import { processBotMessages } from './messenger.js';
 
 // Also load bot/.env when launched from the repository root (e.g. Bot-Hosting.net)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -604,6 +605,7 @@ async function registerCommandsEverywhere(primaryGuildId) {
 let client = null;
 let ticketQueueBusy = false;
 let formQueueBusy = false;
+let botMsgQueueBusy = false;
 
 async function runDashboardTicketQueue() {
   if (!client || ticketQueueBusy) return;
@@ -633,6 +635,22 @@ async function runDashboardFormQueue() {
   }
 }
 
+async function runBotMessengerQueue() {
+  if (!client || botMsgQueueBusy) return;
+  botMsgQueueBusy = true;
+  try {
+    await processBotMessages(client, supabase, {
+      getSettings,
+      findDiscordRoleForDashboard,
+      fetchGuild,
+    });
+  } catch (err) {
+    console.warn('[RUSHED Bot] Bot Messenger queue error:', err.message);
+  } finally {
+    botMsgQueueBusy = false;
+  }
+}
+
 function attachClientEvents(c) {
   c.once('clientReady', async () => {
     console.log(`[RUSHED Bot] Logged in as ${c.user.tag} across ${c.guilds.cache.size} server(s)`);
@@ -644,14 +662,16 @@ function attachClientEvents(c) {
     await syncAllOpenTicketsToSupabase(c, supabase);
     await runDashboardTicketQueue();
     await runDashboardFormQueue();
+    await runBotMessengerQueue();
 
     // Keep heartbeat fresh so Dashboard shows "Bot online"
     setInterval(sendHeartbeat, 60_000);
     // Fast poll for new sign-ins / manual "Sync role now" button clicks
     setInterval(syncPendingRequests, 10_000);
-    // Fast poll for Dashboard → Discord ticket replies/actions & custom form posts/decisions
+    // Fast poll for Dashboard → Discord ticket replies/actions, custom forms & Founder Bot Messenger
     setInterval(runDashboardTicketQueue, 6_000);
     setInterval(runDashboardFormQueue, 6_000);
+    setInterval(runBotMessengerQueue, 5_000);
     // Periodic full safety sync every 15 minutes
     setInterval(syncAllLinkedProfiles, 15 * 60_000);
     // Backfill Roblox game logos & thumbnails every 5 minutes
@@ -697,6 +717,9 @@ function attachClientEvents(c) {
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'discord_form_submissions' }, () => {
         runDashboardFormQueue();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'discord_bot_messages' }, () => {
+        runBotMessengerQueue();
       })
       .subscribe(status => {
         console.log(`[RUSHED Bot] Supabase Realtime status: ${status}`);
