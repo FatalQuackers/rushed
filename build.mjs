@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '41'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '42'; // bump to make browsers fetch fresh CSS/JS
 
 const FOUNDERS = [
   { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },

@@ -1216,10 +1216,45 @@ grant select, insert on public.discord_ticket_actions to authenticated;
 grant select, insert, update, delete on public.discord_forms to authenticated;
 grant select, update on public.discord_form_submissions to authenticated;
 
+-- ---------- Founder-only Anonymous Bot Messenger (DMs & Channel sends) --
+create or replace function public.is_founder() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.profiles
+     where id = auth.uid() and status = 'approved' and role = 'founder'
+  );
+$$;
+
+create table if not exists public.discord_bot_messages (
+  id           bigint generated always as identity primary key,
+  target_type  text not null check (target_type in ('user','role','discord_role','channel')),
+  target_value text not null,
+  target_label text,
+  format       text not null default 'plain' check (format in ('plain','embed')),
+  embed_title  text,
+  embed_color  text default '#5865F2',
+  content      text not null check (char_length(content) between 1 and 2000),
+  status       text not null default 'pending' check (status in ('pending','sending','done','error')),
+  sent_count   integer not null default 0,
+  failed_count integer not null default 0,
+  result_note  text,
+  created_at   timestamptz not null default now(),
+  processed_at timestamptz
+);
+create index if not exists dbm_pending_idx on public.discord_bot_messages (status, created_at);
+
+alter table public.discord_bot_messages enable row level security;
+drop policy if exists "founders manage bot msgs" on public.discord_bot_messages;
+create policy "founders manage bot msgs" on public.discord_bot_messages
+  for all to authenticated using (public.is_founder()) with check (public.is_founder());
+
+revoke all on public.discord_bot_messages from anon, authenticated;
+grant select, insert, delete on public.discord_bot_messages to authenticated;
+
 do $$
 declare tbl text;
 begin
-  foreach tbl in array array['profiles','discord_ticket_actions','discord_forms','discord_form_submissions'] loop
+  foreach tbl in array array['profiles','discord_ticket_actions','discord_forms','discord_form_submissions','discord_bot_messages'] loop
     if not exists (
       select 1 from pg_publication_tables
        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = tbl

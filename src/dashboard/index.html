@@ -126,6 +126,7 @@
           <a href="#leaderboard" data-view="leaderboard"><i>▲</i><span class="nav-txt"><b>Leaderboard</b><small>Top scout rankings</small></span></a>
           <a href="#team" data-view="team"><i>☺</i><span class="nav-txt"><b>Team &amp; Roles</b><small>Members &amp; verification</small></span><span class="badge" id="badge-team" hidden></span></a>
           <a href="#tickets" data-view="tickets" data-staff><i>🎫</i><span class="nav-txt"><b>Tickets &amp; Forms</b><small>Discord tickets &amp; staff apps</small></span><span class="badge" id="badge-tickets" hidden></span></a>
+          <a href="#messenger" data-view="messenger" data-founder><i>💬</i><span class="nav-txt"><b>Bot Messenger</b><small>Founder anonymous DMs</small></span></a>
           <a href="#activity" data-view="activity" data-staff><i>⟲</i><span class="nav-txt"><b>Activity Log</b><small>Full team history</small></span></a>
           <a href="#settings" data-view="settings" data-owner><i>⚙</i><span class="nav-txt"><b>Owner Settings</b><small>Discord bot &amp; webhooks</small></span></a>
         </div>
@@ -575,6 +576,91 @@
               <div class="cards" id="fsub-list"></div>
               <p class="empty" id="fsub-empty">No applications yet. Post your Staff Application form in Discord with /form-panel staff-app!</p>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bot Messenger (Founder-only anonymous DMs & Channel messages) -->
+      <section class="view" id="view-messenger" hidden aria-labelledby="h-msg">
+        <header class="view-head">
+          <div>
+            <span class="eyebrow">FOUNDER ONLY · BOT MESSENGER</span>
+            <h1 id="h-msg">Send as RUSHED Bot.</h1>
+          </div>
+          <span class="bot-dot" id="msg-bot-dot">Bot offline</span>
+        </header>
+        <p class="muted" style="margin:-10px 0 18px">Send anonymous DMs to a specific member, all Learners, all Scouts, a Discord Role ID, or post directly into any channel as the RUSHED bot. <b>Your name is never shown</b> — only Founders can see this page.</p>
+
+        <div class="grid-2">
+          <form class="box form" id="bm-form" novalidate>
+            <div class="box-head"><b>Compose Message</b><span class="hint">Anonymous · Sent by RUSHED Bot</span></div>
+            <label>Who should receive this?
+              <select name="target_type" id="bm-type">
+                <option value="role">Dashboard Group (DM everyone in role)</option>
+                <option value="user">Specific Member (Direct Message)</option>
+                <option value="discord_role">Discord Role ID (DM everyone with role in server)</option>
+                <option value="channel">Discord Channel (Post message in channel)</option>
+              </select>
+            </label>
+
+            <label id="bm-role-wrap">Dashboard Group
+              <select name="role_pick" id="bm-role-pick">
+                <option value="learning">All Learners</option>
+                <option value="scout">All Scouts</option>
+                <option value="staff">All Staff (Scout Lead &amp; Management)</option>
+                <option value="all">Everyone Linked on Dashboard</option>
+              </select>
+            </label>
+
+            <div id="bm-user-wrap" hidden style="display:grid;gap:10px">
+              <label>Pick a linked member
+                <select name="user_pick" id="bm-user-pick">
+                  <option value="">— Select member —</option>
+                </select>
+              </label>
+              <label>…or paste any Discord User ID <span class="opt">(overrides dropdown)</span>
+                <input name="user_id_raw" id="bm-user-raw" placeholder="e.g. 123456789012345678">
+              </label>
+            </div>
+
+            <label id="bm-drole-wrap" hidden>Discord Server Role ID
+              <input name="discord_role_id" id="bm-drole-id" placeholder="e.g. 1573727852950589520 (right-click role → Copy Role ID)">
+            </label>
+
+            <label id="bm-chan-wrap" hidden>Discord Channel ID
+              <input name="channel_id" id="bm-chan-id" placeholder="e.g. 1573727876594012352 (right-click channel → Copy Channel ID)">
+            </label>
+
+            <div class="form-grid">
+              <label>Message Style
+                <select name="format" id="bm-format">
+                  <option value="plain">Plain Message (natural bot text)</option>
+                  <option value="embed">Styled Embed Card</option>
+                </select>
+              </label>
+              <label id="bm-color-wrap" hidden>Embed Accent Color
+                <input name="embed_color" type="color" value="#5865F2" style="height:44px;padding:4px">
+              </label>
+            </div>
+
+            <label id="bm-title-wrap" hidden>Embed Title <span class="opt">(optional)</span>
+              <input name="embed_title" maxlength="120" placeholder="e.g. Quick Update from RUSHED">
+            </label>
+
+            <label>Message <span class="opt">(supports Discord markdown &amp; {user} in DMs)</span>
+              <textarea name="content" rows="5" maxlength="2000" required placeholder="Hey {user}! Just checking in on your Scout Academy progress — let us know in a ticket if you need help!"></textarea>
+            </label>
+
+            <div class="row-btns">
+              <button type="submit" class="btn btn-discord">SEND AS RUSHED BOT ↗</button>
+            </div>
+            <p class="note" id="bm-note" role="status"></p>
+          </form>
+
+          <div class="box">
+            <div class="box-head"><b>Recent Bot Messages</b><span class="hint">Founder-only log</span></div>
+            <div class="cards" id="bm-history"></div>
+            <p class="empty" id="bm-empty">No bot messages sent yet.</p>
           </div>
         </div>
       </section>

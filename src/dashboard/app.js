@@ -111,11 +111,12 @@
     let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
     let trainingProg = [], trials = [];
-    let dTickets = [], dForms = [], dFormSubs = [], ticketsSchemaErr = null;
+    let dTickets = [], dForms = [], dFormSubs = [], dBotMsgs = [], ticketsSchemaErr = null, botMsgSchemaErr = null;
     let loadedAt = 0, pendingPollTimer = null;
     const ROLES = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout', learning: 'Learning' };
     const OWNER = ['founder', 'co_founder'];
     const STAFF = [...OWNER, 'management', 'scout_lead'];
+    const isFounder = () => !!me && me.role === 'founder';
     const isOwner = () => !!me && OWNER.includes(me.role);
     const isStaff = () => !!me && STAFF.includes(me.role);
     const isScout = () => !!me && me.role !== 'learning';
@@ -383,7 +384,7 @@
       }
     };
     async function loadAll() {
-      const [p, g, s, w, a, r, st, tp, tr, bs, dt, df, dfs] = await Promise.all([
+      const [p, g, s, w, a, r, st, tp, tr, bs, dt, df, dfs, bm] = await Promise.all([
         sb.from('profiles').select(PROFILE_COLS).order('created_at'),
         fetchAll(() => sb.from('games').select('*').order('created_at', { ascending: false })),
         sb.rpc('game_growth'),
@@ -397,6 +398,7 @@
         sb.from('discord_tickets').select('*').order('updated_at', { ascending: false }).limit(150),
         sb.from('discord_forms').select('*').order('id'),
         sb.from('discord_form_submissions').select('*').order('created_at', { ascending: false }).limit(200),
+        sb.from('discord_bot_messages').select('*').order('created_at', { ascending: false }).limit(40),
       ]);
       const err = [p, g, s, w, a].find(x => x.error);
       if (err) { toast(friendly(err.error), true); return; }
@@ -415,7 +417,9 @@
       dTickets = dt.error ? [] : dt.data;
       dForms = df.error ? [] : df.data;
       dFormSubs = dfs.error ? [] : dfs.data;
+      dBotMsgs = bm.error ? [] : bm.data;
       ticketsSchemaErr = dt.error || df.error ? (dt.error || df.error).message : null;
+      botMsgSchemaErr = bm.error ? bm.error.message : null;
       me = member(me.id) || me;
       if (isOwner()) { const { data } = await sb.rpc('member_emails'); emails = new Map((data || []).map(x => [x.id, x.email])); }
       loadedAt = Date.now();
@@ -437,6 +441,7 @@
     /* ---------- navigation ---------- */
     const views = $$('.view').map(v => v.id.replace('view-', ''));
     const allowed = v => views.includes(v)
+      && !(v === 'messenger' && !isFounder())
       && !(v === 'settings' && !isOwner())
       && !((v === 'activity' || v === 'tickets') && !isStaff())
       && !(['submit', 'submissions', 'outreach'].includes(v) && !isScout());
@@ -453,6 +458,7 @@
     /* ---------- render ---------- */
     function renderAll() {
       if (!me) return;
+      $$('[data-founder]').forEach(n => { n.hidden = !isFounder(); });
       $$('[data-owner]').forEach(n => { n.hidden = !isOwner(); });
       $$('[data-staff]').forEach(n => { n.hidden = !isStaff(); });
       $$('[data-scout]').forEach(n => { n.hidden = !isScout(); });
@@ -476,7 +482,7 @@
       const openTicketsCount = dTickets.filter(t => t.status === 'open').length + dFormSubs.filter(s => s.status === 'pending').length;
       const bTkt = $('#badge-tickets');
       if (bTkt) { bTkt.textContent = openTicketsCount; bTkt.hidden = !(isStaff() && openTicketsCount); }
-      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderActivity(); renderAccount();
+      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderActivity(); renderAccount();
       if (isOwner()) renderSettings();
     }
 
@@ -1894,6 +1900,128 @@
             el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => decide('denied') }, 'DENY')));
       }));
       $('#fsub-empty').hidden = shownSubs.length > 0;
+    }
+
+    /* ---------- Founder-only Anonymous Bot Messenger ---------- */
+    let bmBound = false;
+    function syncBmVisibility() {
+      const t = $('#bm-type')?.value || 'role';
+      $('#bm-role-wrap').hidden = t !== 'role';
+      $('#bm-user-wrap').hidden = t !== 'user';
+      $('#bm-drole-wrap').hidden = t !== 'discord_role';
+      $('#bm-chan-wrap').hidden = t !== 'channel';
+      const isEmbed = ($('#bm-format')?.value || 'plain') === 'embed';
+      $('#bm-title-wrap').hidden = !isEmbed;
+      $('#bm-color-wrap').hidden = !isEmbed;
+    }
+    function bindMessenger() {
+      if (bmBound) return;
+      bmBound = true;
+      $('#bm-type').addEventListener('change', syncBmVisibility);
+      $('#bm-format').addEventListener('change', syncBmVisibility);
+      syncBmVisibility();
+
+      $('#bm-form').addEventListener('submit', e => {
+        e.preventDefault();
+        if (!isFounder()) return;
+        const f = e.currentTarget;
+        const note = $('#bm-note');
+        const targetType = f.target_type.value;
+        const content = f.content.value.trim();
+        if (!content) return say(note, 'Write a message first.', true);
+
+        let targetValue = '';
+        let targetLabel = '';
+        if (targetType === 'role') {
+          targetValue = f.role_pick.value;
+          targetLabel = f.role_pick.options[f.role_pick.selectedIndex]?.textContent || targetValue;
+        } else if (targetType === 'user') {
+          const raw = f.user_id_raw.value.trim();
+          const picked = f.user_pick.value;
+          targetValue = raw || picked;
+          if (!/^\d{15,22}$/.test(targetValue)) return say(note, 'Select a linked member or paste a valid Discord User ID.', true);
+          const m = team.find(x => x.discord_id === targetValue);
+          targetLabel = m ? `${m.username} (${m.discord || targetValue})` : `User ${targetValue}`;
+        } else if (targetType === 'discord_role') {
+          targetValue = f.discord_role_id.value.trim();
+          if (!/^\d{15,22}$/.test(targetValue)) return say(note, 'Paste a valid Discord Role ID (numbers only).', true);
+          targetLabel = `Discord Role ${targetValue}`;
+        } else if (targetType === 'channel') {
+          targetValue = f.channel_id.value.trim();
+          if (!/^\d{15,22}$/.test(targetValue)) return say(note, 'Paste a valid Discord Channel ID (numbers only).', true);
+          targetLabel = `Channel #${targetValue}`;
+        }
+
+        const format = f.format.value;
+        const row = {
+          target_type: targetType,
+          target_value: targetValue,
+          target_label: targetLabel,
+          format,
+          embed_title: format === 'embed' ? (f.embed_title.value.trim() || null) : null,
+          embed_color: format === 'embed' ? (f.embed_color.value || '#5865F2') : null,
+          content,
+        };
+
+        busy($('button[type=submit]', f), async () => {
+          const ok = await run(sb.from('discord_bot_messages').insert(row), 'Queued anonymous message for RUSHED Bot!');
+          if (ok) {
+            f.content.value = '';
+            if (f.embed_title) f.embed_title.value = '';
+            say(note, `Sending anonymously via RUSHED Bot to ${targetLabel}…`);
+            setTimeout(async () => { await loadAll(); renderMessenger(); }, 3500);
+          }
+        });
+      });
+    }
+
+    function renderMessenger() {
+      if (!isFounder()) return;
+      bindMessenger();
+      paintBotDot($('#msg-bot-dot'), botStatus);
+
+      // Update live counts on Dashboard Group dropdown
+      const linkedApproved = team.filter(m => m.status === 'approved' && m.discord_id);
+      const cLearn = linkedApproved.filter(m => m.role === 'learning').length;
+      const cScout = linkedApproved.filter(m => m.role === 'scout').length;
+      const cStaff = linkedApproved.filter(m => ['scout_lead', 'management'].includes(m.role)).length;
+      const roleSel = $('#bm-role-pick');
+      const prevRole = roleSel.value || 'learning';
+      roleSel.replaceChildren(
+        el('option', { value: 'learning' }, `All Learners (${cLearn} linked)`),
+        el('option', { value: 'scout' }, `All Scouts (${cScout} linked)`),
+        el('option', { value: 'staff' }, `All Staff — Scout Lead & Management (${cStaff} linked)`),
+        el('option', { value: 'all' }, `Everyone Linked on Dashboard (${linkedApproved.length} total)`)
+      );
+      roleSel.value = prevRole;
+
+      // Populate specific user dropdown
+      const userSel = $('#bm-user-pick');
+      const prevUser = userSel.value || '';
+      const sortedMembers = [...linkedApproved].sort((a, b) => a.username.localeCompare(b.username));
+      userSel.replaceChildren(
+        el('option', { value: '' }, '— Select linked member —'),
+        ...sortedMembers.map(m => el('option', { value: m.discord_id }, `${m.username} · ${ROLES[m.role] || m.role}${m.discord ? ` (@${m.discord})` : ''}`))
+      );
+      if (prevUser) userSel.value = prevUser;
+
+      // Render Founder-only send history
+      if (botMsgSchemaErr) {
+        $('#bm-history').replaceChildren(el('p', { class: 'note err' }, `Bot Messenger table isn't set up in Supabase yet (${botMsgSchemaErr}). Run the latest supabase/setup.sql in Supabase → SQL Editor!`));
+        $('#bm-empty').hidden = true;
+        return;
+      }
+      $('#bm-history').replaceChildren(...dBotMsgs.map(m => el('article', { class: `sub ${m.status === 'done' ? 'approved' : m.status === 'error' ? 'rejected' : 'pending'}` },
+        el('div', { class: 'sub-top' },
+          pill(m.status === 'done' ? 'approved' : m.status === 'error' ? 'rejected' : 'pending', m.status === 'done' ? `Delivered (${m.sent_count})` : m.status),
+          el('span', {}, ago(m.created_at))),
+        el('h3', {}, `${m.target_label || m.target_value}${m.format === 'embed' ? ' · Embed' : ''}`),
+        m.embed_title ? el('p', {}, el('b', {}, m.embed_title)) : '',
+        el('p', { class: 'dossier-text' }, m.content),
+        m.result_note ? el('p', { class: 'hint' }, m.result_note) : '',
+        el('div', { class: 'row-btns' },
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => run(sb.from('discord_bot_messages').delete().eq('id', m.id), 'Removed from log.') }, 'DELETE LOG')))));
+      $('#bm-empty').hidden = dBotMsgs.length > 0;
     }
 
     /* ---------- account ---------- */
