@@ -34,6 +34,11 @@ const BRANCH_CONFIG = [
   },
 ];
 
+// Games published outside the branch groups (e.g. a partner's group) that should still be listed.
+const EXTRA_GAMES = [
+  { universeId: '10776367528', name: 'Throw Trident For Animals', label: 'RUSHED', url: 'https://www.roblox.com/games/125215652562847' }, // Throw Trident For Animals
+];
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => {
   const v = Number(n) || 0, a = Math.abs(v);
@@ -85,6 +90,55 @@ async function loadFoundersData() {
   return list;
 }
 
+async function loadGames(uids, branchName, branchUrl) {
+  if (!uids.length) return [];
+  const [det, votes, thumbs, icons] = await Promise.all([
+    fetchJson(`https://games.roblox.com/v1/games?universeIds=${uids.join(',')}`).catch(() => ({ data: [] })),
+    fetchJson(`https://games.roblox.com/v1/games/votes?universeIds=${uids.join(',')}`).catch(() => ({ data: [] })),
+    fetchJson(`https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${uids.join(',')}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`).catch(() => ({ data: [] })),
+    fetchJson(`https://thumbnails.roblox.com/v1/games/icons?universeIds=${uids.join(',')}&size=256x256&format=Png&isCircular=false`).catch(() => ({ data: [] })),
+  ]);
+  const vMap = new Map((votes.data || []).map(v => [String(v.id), v]));
+  const tMap = new Map((thumbs.data || []).map(t => [String(t.universeId), t.thumbnails?.[0]?.imageUrl || null]));
+  const iMap = new Map((icons.data || []).map(i => [String(i.targetId), i.imageUrl || null]));
+  return (det.data || []).map(d => {
+    const uid = String(d.id);
+    const v = vMap.get(uid) || {};
+    const up = Number(v.upVotes) || 0, down = Number(v.downVotes) || 0;
+    const likePct = up + down > 0 ? Math.round((up / (up + down)) * 100) : null;
+    return {
+      universeId: uid,
+      placeId: String(d.rootPlaceId),
+      name: d.name || 'Untitled',
+      genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
+      playing: Number(d.playing) || 0,
+      visits: Number(d.visits) || 0,
+      likePct,
+      thumbUrl: tMap.get(uid) || iMap.get(uid) || null,
+      iconUrl: iMap.get(uid) || null,
+      url: `https://www.roblox.com/games/${d.rootPlaceId}`,
+      branchName,
+      branchUrl,
+    };
+  }).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
+}
+
+async function loadExtraGames() {
+  const out = [];
+  for (const x of EXTRA_GAMES) {
+    try {
+      const games = await loadGames([x.universeId], x.label, x.url);
+      if (games.length) out.push(...games);
+      else throw new Error('no data');
+    } catch (err) {
+      console.warn(`[build] Could not fetch extra game ${x.universeId}:`, err.message);
+      out.push({ universeId: x.universeId, name: x.name || 'Throw Trident For Animals', genre: 'Roblox', playing: 0, visits: 0, likePct: null,
+        thumbUrl: null, iconUrl: null, url: x.url, branchName: x.label, branchUrl: x.url });
+    }
+  }
+  return out;
+}
+
 async function loadBranchesData() {
   const out = [];
   for (const cfg of BRANCH_CONFIG) {
@@ -111,38 +165,7 @@ async function loadBranchesData() {
       if (typeof g?.memberCount === 'number') branch.members = g.memberCount;
       branch.iconUrl = ic?.data?.[0]?.imageUrl || null;
 
-      const uids = (gm?.data || []).map(x => String(x.id));
-      if (uids.length) {
-        const [det, votes, thumbs, icons] = await Promise.all([
-          fetchJson(`https://games.roblox.com/v1/games?universeIds=${uids.join(',')}`).catch(() => ({ data: [] })),
-          fetchJson(`https://games.roblox.com/v1/games/votes?universeIds=${uids.join(',')}`).catch(() => ({ data: [] })),
-          fetchJson(`https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${uids.join(',')}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`).catch(() => ({ data: [] })),
-          fetchJson(`https://thumbnails.roblox.com/v1/games/icons?universeIds=${uids.join(',')}&size=256x256&format=Png&isCircular=false`).catch(() => ({ data: [] })),
-        ]);
-        const vMap = new Map((votes.data || []).map(v => [String(v.id), v]));
-        const tMap = new Map((thumbs.data || []).map(t => [String(t.universeId), t.thumbnails?.[0]?.imageUrl || null]));
-        const iMap = new Map((icons.data || []).map(i => [String(i.targetId), i.imageUrl || null]));
-        branch.games = (det.data || []).map(d => {
-          const uid = String(d.id);
-          const v = vMap.get(uid) || {};
-          const up = Number(v.upVotes) || 0, down = Number(v.downVotes) || 0;
-          const likePct = up + down > 0 ? Math.round((up / (up + down)) * 100) : null;
-          return {
-            universeId: uid,
-            placeId: String(d.rootPlaceId),
-            name: d.name || 'Untitled',
-            genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
-            playing: Number(d.playing) || 0,
-            visits: Number(d.visits) || 0,
-            likePct,
-            thumbUrl: tMap.get(uid) || iMap.get(uid) || null,
-            iconUrl: iMap.get(uid) || null,
-            url: `https://www.roblox.com/games/${d.rootPlaceId}`,
-            branchName: branch.name,
-            branchUrl: branch.url,
-          };
-        }).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
-      }
+      branch.games = await loadGames((gm?.data || []).map(x => String(x.id)), branch.name, branch.url);
     } catch (err) {
       console.warn(`[build] Could not fetch branch ${cfg.id}:`, err.message);
     }
@@ -221,7 +244,7 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}">
 
 function renderHeroBranchesHtml(branches) {
   const totalMembers = branches.reduce((s, b) => s + (b.members || 0), 0);
-  const allGames = branches.flatMap(b => b.games);
+  const allGames = [...branches.flatMap(b => b.games), ...extraGames];
   return `<div class="hero-panel">
   <div class="hero-panel-head"><span>Studio Branches</span><span>${branches.length} groups · ${totalMembers.toLocaleString()} members</span></div>
   <div class="hero-branch-list">
@@ -239,14 +262,15 @@ ${branches.map(b => `    <a class="hero-branch-row" href="branches/#branch-${esc
 }
 
 function renderAllGamesHtml(branches) {
-  const all = branches.flatMap(b => b.games).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
+  const seen = new Set();
+  const all = [...branches.flatMap(b => b.games), ...extraGames].filter(g => !seen.has(g.universeId) && seen.add(g.universeId)).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
   if (!all.length) {
     return `<p class="branch-empty">No public games listed yet. Check our <a href="{{root}}branches/">studio branches</a> as new titles launch.</p>`;
   }
   return `<div class="bgame-grid">\n${all.map(renderGameCard).join('\n')}\n</div>`;
 }
 
-const [foundersData, branchesData] = await Promise.all([loadFoundersData(), loadBranchesData()]);
+const [foundersData, branchesData, extraGames] = await Promise.all([loadFoundersData(), loadBranchesData(), loadExtraGames()]);
 
 const partial = name => readFileSync(join(partialsDir, `${name}.html`), 'utf8');
 const parts = {
