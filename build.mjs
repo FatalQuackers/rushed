@@ -32,12 +32,18 @@ const BRANCH_CONFIG = [
     fallbackOwner: 'SHARKDEV_ALT2',
     fallbackDesc: 'Roblox development group under RUSHED.',
   },
+  {
+    id: '947307338',
+    url: 'https://www.roblox.com/communities/947307338/Mine-Ccu#!/about',
+    fallbackName: 'Mine Ccu',
+    fallbackOwner: 'demone9084',
+    fallbackDesc: 'Partner group that publishes Throw Trident For Animals.',
+  },
 ];
 
 // Games published outside the branch groups (e.g. a partner's group) that should still be listed.
-const EXTRA_GAMES = [
-  { universeId: '10776367528', name: 'Throw Trident For Animals', label: 'RUSHED', url: 'https://www.roblox.com/games/125215652562847' }, // Throw Trident For Animals
-];
+// (Throw Trident For Animals now comes in through the Mine Ccu group above.)
+const EXTRA_GAMES = [];
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => {
