@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '42'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '43'; // bump to make browsers fetch fresh CSS/JS
 
 const FOUNDERS = [
   { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
@@ -274,6 +274,25 @@ ${branches.map(b => `    <a class="hero-branch-row" href="branches/#branch-${esc
 </div>`;
 }
 
+// Totals strip shown at the top of the home, games and branches pages.
+function renderStudioStatsHtml(branches) {
+  const seen = new Set();
+  const games = [...branches.flatMap(b => b.games), ...extraGames].filter(g => !seen.has(g.universeId) && seen.add(g.universeId));
+  const visits = games.reduce((t, g) => t + (g.visits || 0), 0);
+  const playing = games.reduce((t, g) => t + (g.playing || 0), 0);
+  const members = branches.reduce((t, b) => t + (b.members || 0), 0);
+  const builtAt = new Date().toISOString();
+  const stat = (value, label, extra = '') => `<div class="sstat${extra}"><b>${value}</b><span>${label}</span></div>`;
+  return `<div class="studio-stats" role="group" aria-label="RUSHED totals across all groups">
+  ${stat(`<i class="live-dot" aria-hidden="true"></i>${playing.toLocaleString('en-US')}`, 'Playing now', ' sstat-live')}
+  ${stat(fmt(visits), 'Total visits')}
+  ${stat(members.toLocaleString('en-US'), 'Group members')}
+  ${stat(games.length, `Public ${games.length === 1 ? 'game' : 'games'}`)}
+  ${stat(branches.length, `Roblox ${branches.length === 1 ? 'group' : 'groups'}`)}
+  <p class="sstat-note">Live from Roblox · <time data-updated datetime="${builtAt}">updated ${builtAt.slice(0, 16).replace('T', ' ')} UTC</time></p>
+</div>`;
+}
+
 function renderAllGamesHtml(branches) {
   const seen = new Set();
   const all = [...branches.flatMap(b => b.games), ...extraGames].filter(g => !seen.has(g.universeId) && seen.add(g.universeId)).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
@@ -294,6 +313,7 @@ const parts = {
   branches: renderBranchesHtml(branchesData),
   hero_branches: renderHeroBranchesHtml(branchesData),
   branch_games: renderAllGamesHtml(branchesData),
+  studio_stats: renderStudioStatsHtml(branchesData),
 };
 
 const attrs = text => Object.fromEntries([...text.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
@@ -302,7 +322,7 @@ const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars
 function renderPage(html, depth) {
   const rootPath = depth === 0 ? '' : '../'.repeat(depth);
   const base = { root: rootPath, v: VERSION };
-  let out = html.replace(/<!--\s*@(header|head|footer|team|branches|hero_branches|branch_games)\b([^>]*?)-->/g, (m, name, rest) => {
+  let out = html.replace(/<!--\s*@(header|head|footer|team|branches|hero_branches|branch_games|studio_stats)\b([^>]*?)-->/g, (m, name, rest) => {
     const a = attrs(rest);
     let piece = fill(parts[name], { ...base, ...a });
     if (name === 'header' && a.page) {

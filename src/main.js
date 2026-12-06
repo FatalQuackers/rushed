@@ -96,3 +96,9 @@
     });
   }
 })();
+
+// "updated 5 min ago" on the studio totals strip
+document.querySelectorAll('time[data-updated]').forEach(t => {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(t.getAttribute('datetime'))) / 60000));
+  t.textContent = mins < 1 ? 'updated just now' : mins < 60 ? `updated ${mins} min ago` : mins < 1440 ? `updated ${Math.round(mins / 60)} h ago` : `updated ${new Date(t.getAttribute('datetime')).toLocaleDateString()}`;
+});
