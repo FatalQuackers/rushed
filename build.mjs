@@ -39,6 +39,13 @@ const BRANCH_CONFIG = [
     fallbackOwner: 'demone9084',
     fallbackDesc: 'Partner group that publishes Throw Trident For Animals.',
   },
+  {
+    id: '336287683',
+    url: 'https://www.roblox.com/communities/336287683/GG-Community#!/about',
+    fallbackName: 'GG Community!',
+    fallbackOwner: 'demone9084',
+    fallbackDesc: 'Group that publishes Guess My Snack.',
+  },
 ];
 
 // Games published outside the branch groups (e.g. a partner's group) that should still be listed.
