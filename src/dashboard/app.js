@@ -121,6 +121,7 @@
     const isStaff = () => !!me && STAFF.includes(me.role);
     const isScout = () => !!me && me.role !== 'learning';
     const isLearning = () => !!me && me.role === 'learning';
+    const isIncomeViewer = () => !!me && [...OWNER, 'management'].includes(me.role);
     const CONTACT = { none: 'Not contacted', contacted: 'Contacted', talking: 'In talks', deal: 'Deal closed', declined: 'Declined' };
     const STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Passed' };
     const TRIAL_STATUS = { pending: 'Waiting for review', passed: 'Passed ✓', needs_work: 'Needs work' };
@@ -446,6 +447,7 @@
     const allowed = v => views.includes(v)
       && !((v === 'messenger' || v === 'site-games') && !isFounder())
       && !(v === 'settings' && !isOwner())
+      && !(v === 'income' && !isIncomeViewer())
       && !((v === 'activity' || v === 'tickets') && !isStaff())
       && !(['submit', 'submissions', 'outreach'].includes(v) && !isScout());
     function go() {
@@ -465,6 +467,7 @@
       $$('[data-owner]').forEach(n => { n.hidden = !isOwner(); });
       $$('[data-staff]').forEach(n => { n.hidden = !isStaff(); });
       $$('[data-scout]').forEach(n => { n.hidden = !isScout(); });
+      $$('[data-income]').forEach(n => { n.hidden = !isIncomeViewer(); });
       $('#learning-banner').hidden = !isLearning();
       $('#ov-training-cta').hidden = !isLearning();
       $('#me-name').textContent = me.username; $('#me-role').textContent = ROLES[me.role] || me.role;
@@ -485,7 +488,7 @@
       const openTicketsCount = dTickets.filter(t => t.status === 'open').length + dFormSubs.filter(s => s.status === 'pending').length;
       const bTkt = $('#badge-tickets');
       if (bTkt) { bTkt.textContent = openTicketsCount; bTkt.hidden = !(isStaff() && openTicketsCount); }
-      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderSiteGames(); renderActivity(); renderAccount();
+      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderSiteGames(); renderActivity(); renderAccount(); renderIncome();
       if (isOwner()) renderSettings();
     }
 
@@ -2882,5 +2885,447 @@ grant insert, update, delete on public.site_games to authenticated;`;
         busy($('button[type=submit]', f), async () => { if (await run(sb.from('games').update(row).eq('id', g.id), 'Saved.')) reopen(); });
       });
     }
+    /* ---------- Income tracking (Founder, Co-Founder & Management view · owners edit) ---------- */
+    // Robux and USD are never mixed or converted. Estimated, confirmed and payout figures are kept apart.
+    // A figure only appears if it was read from a source or typed in by an owner; missing days stay empty.
+    let incGames = [], incEntries = [], incSettings = null, incErr = null, incBound = false, incLoading = null, incSearch = [], incShow = 50;
+    const INC_KIND = { estimated: 'Estimated', confirmed: 'Confirmed', payout: 'Payout' };
+    const INC_SOURCE = { creatorexchange: 'CreatorExchange', roblox_creator_hub: 'Roblox Creator Hub', roblox_devex: 'Roblox DevEx', payment_record: 'Payment record', other: 'Other' };
+    const CX_STATUS = { waiting: ['pending', 'Waiting'], ok: ['approved', 'Reading ✓'], no_data: ['rejected', 'No estimate'], not_found: ['rejected', 'Not on CX'], blocked: ['declined', 'Blocked · manual'], error: ['declined', 'Error'] };
+    const money = (v, cur) => (v == null ? '—' : cur === 'USD'
+      ? '$' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : 'R$ ' + Math.round(Number(v)).toLocaleString());
+    const moneyShort = (v, cur) => (v == null ? '—' : cur === 'USD' ? (Math.abs(v) >= 1e4 ? '$' + fmt(v) : money(v, cur)) : 'R$ ' + fmt(v));
+    const dnum = d => Math.floor(Date.parse(String(d).slice(0, 10) + 'T00:00:00Z') / 86400e3);
+    const dstr = n => new Date(n * 86400e3).toISOString().slice(0, 10);
+    const todayN = () => Math.floor(Date.now() / 86400e3);
+    const incGame = id => incGames.find(g => g.id === id);
+    // RUSHED's share of an entry: total revenue × (1 − revenue shares) × ownership, unless it is already RUSHED's share.
+    const shareFactor = g => (g ? (1 - Number(g.revenue_share_pct || 0) / 100) * (Number(g.ownership_pct ?? 100) / 100) : 1);
+    const entryShare = e => (e.share_applied || !e.game_id ? Number(e.amount) : Number(e.amount) * shareFactor(incGame(e.game_id)));
+    const shareLabel = g => {
+      const f = shareFactor(g);
+      return `${(f * 100).toFixed(f * 100 % 1 ? 1 : 0)}%`;
+    };
+    // Sum RUSHED's share over a day window; entries covering longer periods are spread evenly over their days.
+    // Returns { value, covered } where covered = number of days in the window that have any data.
+    function windowSum(list, a, b) {
+      let value = null; const days = new Set();
+      for (const e of list) {
+        const s = dnum(e.period_start), t = dnum(e.period_end), lo = Math.max(a, s), hi = Math.min(b, t);
+        if (hi < lo) continue;
+        value = (value || 0) + entryShare(e) * ((hi - lo + 1) / (t - s + 1));
+        for (let d = lo; d <= hi; d++) days.add(d);
+      }
+      return { value, covered: days.size };
+    }
+    const pick = (kind, cur, gameId) => incEntries.filter(e => e.kind === kind && e.currency === cur && (gameId === undefined || e.game_id === gameId));
+    const isIncomeEditor = () => isOwner();
+
+    async function loadIncome() {
+      if (incLoading) return incLoading;
+      incLoading = (async () => {
+        const [g, e, s] = await Promise.all([
+          sb.from('income_games').select('*').order('name'),
+          fetchAll(() => sb.from('income_entries').select('*').order('period_start', { ascending: false }).order('id', { ascending: false })),
+          sb.from('income_settings').select('*').maybeSingle(),
+        ]);
+        incErr = g.error || e.error ? (g.error || e.error).message : null;
+        incGames = g.error ? [] : g.data;
+        incEntries = e.error ? [] : e.data;
+        incSettings = s.error ? null : s.data;
+      })();
+      try { await incLoading; } finally { incLoading = null; }
+    }
+    const incReload = async okText => { if (okText) toast(okText); await loadIncome(); paintIncome(); };
+    const incRun = async (promise, okText) => {
+      const { error } = await promise;
+      if (error) { toast(friendly(error), true); return false; }
+      await incReload(okText);
+      return true;
+    };
+
+    async function renderIncome() {
+      if (!isIncomeViewer()) return;
+      bindIncome();
+      await loadIncome();
+      paintIncome();
+    }
+
+    function paintIncome() {
+      const setup = $('#inc-setup');
+      if (incErr) {
+        setup.hidden = false;
+        setup.textContent = `Income tracking isn't set up in Supabase yet (${incErr}). Run the whole supabase/setup.sql file again in Supabase → SQL Editor. It's safe to run more than once.`;
+      } else setup.hidden = true;
+
+      const y = todayN() - 1;
+      const stat = (id, val, sub) => { $('#' + id).textContent = val; $('#' + id + '-sub').textContent = sub; };
+      const both = (kind, label) => {
+        const r = pick(kind, 'ROBUX'), u = pick(kind, 'USD');
+        const rs = r.length ? r.reduce((t, e) => t + entryShare(e), 0) : null, us = u.length ? u.reduce((t, e) => t + entryShare(e), 0) : null;
+        const main = rs != null ? money(rs, 'ROBUX') : us != null ? money(us, 'USD') : '—';
+        const sub = rs != null && us != null ? `+ ${money(us, 'USD')} (kept separate)` : rs == null && us == null ? `No ${label} figures yet` : `${(rs != null ? r : u).length} entr${(rs != null ? r : u).length === 1 ? 'y' : 'ies'}`;
+        return [main, sub];
+      };
+      stat('inc-t-est', ...both('estimated', 'estimated'));
+      stat('inc-t-conf', ...both('confirmed', 'confirmed'));
+      stat('inc-t-pay', ...both('payout', 'payout'));
+
+      const stamps = [...incEntries.map(e => e.updated_at), ...incGames.map(g => g.cx_ok_at)].filter(Boolean).sort();
+      const last = stamps[stamps.length - 1];
+      $('#inc-t-upd').textContent = last ? ago(last) : '—';
+      $('#inc-t-upd-sub').textContent = last ? new Date(last).toLocaleString() : 'Nothing recorded yet';
+
+      const win = (id, a, b, n) => {
+        const est = windowSum(pick('estimated', 'ROBUX'), a, b), conf = windowSum(pick('confirmed', 'ROBUX'), a, b);
+        $('#' + id).textContent = est.value != null ? money(est.value, 'ROBUX') : '—';
+        const parts = [est.value != null ? `estimated · ${est.covered}/${n} day${n > 1 ? 's' : ''} with data` : 'no estimates for this period'];
+        if (conf.value != null) parts.push(`confirmed ${money(conf.value, 'ROBUX')} (${conf.covered}/${n})`);
+        $('#' + id + '-sub').textContent = parts.join(' · ');
+      };
+      win('inc-d', y, y, 1); win('inc-w', y - 6, y, 7); win('inc-m', y - 29, y, 30);
+
+      $('#inc-games-n').textContent = incGames.length;
+      const st = incSettings;
+      $('#inc-cx-state').replaceChildren(
+        !st ? '' : !st.cx_enabled ? 'CreatorExchange auto-read is off'
+          : st.blocked_until && new Date(st.blocked_until) > new Date() ? `CreatorExchange paused until ${new Date(st.blocked_until).toLocaleString()}`
+          : `CreatorExchange auto-read on${st.last_ok ? ` · last answer ${ago(st.last_ok)}` : ''}`,
+        st && isIncomeEditor() ? el('button', { type: 'button', class: 'link', style: 'margin-left:6px;background:none;border:0;padding:0;cursor:pointer;color:var(--purple);font:inherit',
+          onclick: () => incRun(sb.from('income_settings').update({ cx_enabled: !st.cx_enabled }).eq('id', true), st.cx_enabled ? 'Automatic reading turned off.' : 'Automatic reading turned on.') }, st.cx_enabled ? 'turn off' : 'turn on') : '');
+
+      paintIncomeCharts(y);
+      paintIncomeRows(y);
+      paintIncomeEntries();
+      paintIncomeSelects();
+      paintIncomeQuick();
+    }
+
+    // Multi-line chart in the same style as the game history charts. Null values are gaps.
+    function incChart(title, labels, series, cur, emptyText) {
+      const box = el('div', { class: 'chart' }, el('b', {}, title));
+      const all = series.flatMap(s => s.values).filter(v => v != null);
+      if (!all.length) { box.append(el('p', { class: 'empty' }, emptyText)); return box; }
+      const W = 300, H = 110, P = 4, n = labels.length, hi = Math.max(...all, 0) || 1;
+      const x = i => P + (n > 1 ? i / (n - 1) : 0.5) * (W - P * 2), yv = v => P + (1 - v / hi) * (H - P * 2);
+      const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${W} ${H + 18}`); svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', `${title}: ${series.map(s => `${s.name} ${s.values.filter(v => v != null).length} points`).join(', ')}`);
+      const add = (tag, attrs, text) => { const nd = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => nd.setAttribute(k, v)); if (text != null) nd.textContent = text; svg.append(nd); return nd; };
+      [P, H / 2, H - P].forEach(yy => add('line', { x1: 0, x2: W, y1: yy, y2: yy, class: 'grid' }));
+      for (const s of series) {
+        let run = [];
+        const flush = () => { if (run.length > 1) add('polyline', { points: run.map(p => p.join(',')).join(' '), fill: 'none', stroke: s.color, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }); run = []; };
+        s.values.forEach((v, i) => {
+          if (v == null) { flush(); return; }
+          const p = [x(i).toFixed(1), yv(v).toFixed(1)]; run.push(p);
+          add('circle', { cx: p[0], cy: p[1], r: 2.4, fill: s.color }).append(Object.assign(document.createElementNS(ns, 'title'), { textContent: `${s.name}: ${money(v, cur)} · ${labels[i]}` }));
+        });
+        flush();
+      }
+      add('text', { x: 0, y: H + 14, class: 'axis' }, labels[0]);
+      add('text', { x: W, y: H + 14, class: 'axis', 'text-anchor': 'end' }, labels[n - 1]);
+      add('text', { x: 0, y: 10, class: 'axis' }, 'max ' + moneyShort(hi, cur));
+      box.append(svg, el('div', { class: 'inc-legend' }, series.map(s => el('span', {}, el('i', { style: `background:${s.color}` }), s.name))));
+      return box;
+    }
+    function paintIncomeCharts(y) {
+      const days = Array.from({ length: 90 }, (_, i) => y - 89 + i);
+      const daily = list => days.map(d => windowSum(list, d, d).value);
+      const robux = incChart('Robux per day', days.map(d => day(dstr(d) + 'T12:00:00Z')),
+        [{ name: 'Estimated', color: '#7658ef', values: daily(pick('estimated', 'ROBUX')) }, { name: 'Confirmed', color: '#2fb46c', values: daily(pick('confirmed', 'ROBUX')) }],
+        'ROBUX', 'No Robux figures in the last 90 days yet.');
+      // USD by month (last 12 months)
+      const now = new Date(), months = [];
+      for (let i = 11; i >= 0; i--) { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)); months.push([dnum(d.toISOString()), dnum(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString()), d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' })]); }
+      const monthly = list => months.map(([a, b]) => windowSum(list, a, b).value);
+      const usd = incChart('USD per month', months.map(m => m[2]),
+        [{ name: 'Payouts received', color: '#f34b3f', values: monthly(pick('payout', 'USD')) }, { name: 'Confirmed', color: '#2fb46c', values: monthly(pick('confirmed', 'USD')) }],
+        'USD', 'No USD figures in the last 12 months yet.');
+      $('#inc-charts').replaceChildren(robux, usd);
+    }
+
+    function paintIncomeRows(y) {
+      const rows = incGames.map(g => {
+        const est = pick('estimated', 'ROBUX', g.id), conf = pick('confirmed', 'ROBUX', g.id);
+        const yd = windowSum(est, y, y), m = windowSum(est, y - 29, y), cm = windowSum(conf, y - 29, y);
+        const payR = pick('payout', 'ROBUX', g.id), payU = pick('payout', 'USD', g.id), confU = windowSum(pick('confirmed', 'USD', g.id), y - 29, y);
+        const sum = l => (l.length ? l.reduce((t, e) => t + entryShare(e), 0) : null);
+        const [cls, txt] = CX_STATUS[g.cx_status] || ['', g.cx_status];
+        return { g, yd: yd.value, html: el('div', { class: 'tr', role: 'row' },
+          el('span', { class: 'g-name', role: 'cell' }, el('button', { type: 'button', onclick: () => openIncomeGame(g.id) }, g.name), el('small', {}, `Universe #${g.universe_id}`)),
+          el('span', { role: 'cell' }, shareLabel(g), el('small', {}, `${Number(g.ownership_pct)}% owned${Number(g.revenue_share_pct) ? ` · ${Number(g.revenue_share_pct)}% shared` : ''}`)),
+          el('span', { role: 'cell' }, yd.value != null ? money(yd.value, 'ROBUX') : '—', el('small', {}, yd.value != null ? 'CreatorExchange est.' : 'no data')),
+          el('span', { role: 'cell', class: 'inc-hide-md' }, m.value != null ? money(m.value, 'ROBUX') : '—', el('small', {}, m.value != null ? `${m.covered}/30 days` : 'no data')),
+          el('span', { role: 'cell' }, cm.value != null ? money(cm.value, 'ROBUX') : confU.value != null ? money(confU.value, 'USD') : '—',
+            el('small', {}, cm.value != null && confU.value != null ? `+ ${money(confU.value, 'USD')}` : cm.value != null || confU.value != null ? 'Creator Hub' : 'none entered')),
+          el('span', { role: 'cell', class: 'inc-hide-md' }, sum(payU) != null ? money(sum(payU), 'USD') : sum(payR) != null ? money(sum(payR), 'ROBUX') : '—',
+            el('small', {}, sum(payU) != null && sum(payR) != null ? `+ ${money(sum(payR), 'ROBUX')}` : sum(payU) != null || sum(payR) != null ? 'received' : 'none yet')),
+          el('span', { role: 'cell', class: 'inc-hide-md' }, g.cx_auto ? pill(cls, txt) : pill('', 'Manual only'),
+            el('small', {}, g.cx_checked_at ? `checked ${ago(g.cx_checked_at)}` : 'not checked yet')),
+          el('span', { role: 'cell' }, el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openIncomeGame(g.id) }, 'DETAILS'))) };
+      }).sort((a, b) => (b.yd ?? -1) - (a.yd ?? -1) || a.g.name.localeCompare(b.g.name));
+      $('#inc-rows').replaceChildren(...rows.map(r => r.html));
+      $('#inc-rows-empty').hidden = incGames.length > 0;
+      $('#inc-rows-empty').textContent = isIncomeEditor() ? 'No games tracked yet. Search for one below to start.' : 'No games tracked yet. An owner can add them.';
+    }
+
+    const sourceCell = e => {
+      const href = /^https:\/\//i.test(e.source_url || '') ? e.source_url : null;
+      const label = INC_SOURCE[e.source] || e.source;
+      return el('span', { role: 'cell', class: 'inc-hide-md' },
+        href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label + ' ↗') : label,
+        el('small', {}, [e.source_detail, e.entered_by ? `by ${nameOf(e.entered_by)}` : 'read automatically', e.corrected ? `corrected${e.updated_by ? ` by ${nameOf(e.updated_by)}` : ''}${e.original_amount != null ? ` (was ${money(e.original_amount, e.currency)})` : ''}` : ''].filter(Boolean).join(' · ')),
+        e.evidence ? el('small', { title: e.evidence }, `Read: “${e.evidence.slice(0, 80)}${e.evidence.length > 80 ? '…' : ''}”`) : '');
+    };
+    const periodText = e => (e.period_start === e.period_end ? new Date(e.period_start + 'T12:00:00Z').toLocaleDateString() : `${new Date(e.period_start + 'T12:00:00Z').toLocaleDateString()} – ${new Date(e.period_end + 'T12:00:00Z').toLocaleDateString()}`);
+    function entryRow(e) {
+      const g = incGame(e.game_id);
+      return el('div', { class: 'tr', role: 'row' },
+        el('span', { role: 'cell' }, periodText(e)),
+        el('span', { role: 'cell' }, g ? g.name : 'Whole studio'),
+        el('span', { role: 'cell' }, pill(e.kind === 'payout' ? 'approved' : e.kind === 'confirmed' ? 'talking' : '', INC_KIND[e.kind]), el('small', {}, e.currency === 'USD' ? 'USD' : 'Robux')),
+        el('span', { role: 'cell' }, money(e.amount, e.currency), el('small', {}, e.share_applied || !e.game_id ? 'RUSHED share' : 'game total')),
+        el('span', { role: 'cell', class: 'inc-hide-md' }, money(entryShare(e), e.currency), el('small', {}, e.share_applied || !e.game_id ? 'as entered' : `× ${shareLabel(g)}`)),
+        sourceCell(e),
+        el('span', { role: 'cell' }, isIncomeEditor() ? el('span', { class: 'row-btns' },
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => editIncomeEntry(e) }, 'FIX'),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => confirm('Delete this income entry? This can\'t be undone.') && incRun(sb.from('income_entries').delete().eq('id', e.id), 'Entry deleted.') }, '✕')) : ''));
+    }
+    function paintIncomeEntries() {
+      const fg = $('#inc-f-game').value, fk = $('#inc-f-kind').value, fc = $('#inc-f-cur').value;
+      const list = incEntries.filter(e => (!fg || (fg === 'studio' ? !e.game_id : String(e.game_id) === fg)) && (!fk || e.kind === fk) && (!fc || e.currency === fc));
+      $('#inc-entries').replaceChildren(...list.slice(0, incShow).map(entryRow),
+        list.length > incShow ? el('div', { class: 'tr', role: 'row' }, el('span', { role: 'cell' }, el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { incShow += 50; paintIncomeEntries(); } }, `SHOW MORE (${list.length - incShow} left)`))) : '');
+      $('#inc-e-count').textContent = `${list.length} entr${list.length === 1 ? 'y' : 'ies'}${list.length > incShow ? ` · newest ${incShow} shown` : ''}`;
+      $('#inc-entries-empty').hidden = list.length > 0;
+    }
+    function paintIncomeSelects() {
+      const opts = (sel, first) => {
+        const keep = sel.value;
+        sel.replaceChildren(...first, ...incGames.map(g => el('option', { value: g.id }, g.name)));
+        if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+      };
+      opts($('#inc-f-game'), [el('option', { value: '' }, 'All games'), el('option', { value: 'studio' }, 'Whole studio')]);
+      opts($('#inc-e-game'), [el('option', { value: '' }, 'Whole studio (e.g. a DevEx cash-out)')]);
+    }
+    // One-click add for games already published on the RUSHED website.
+    function paintIncomeQuick() {
+      const box = $('#inc-quick');
+      if (!isIncomeEditor()) return;
+      const have = new Set(incGames.map(g => String(g.universe_id)));
+      const todo = siteGames.filter(g => !have.has(String(g.universe_id)));
+      box.replaceChildren(...(todo.length ? [el('p', { class: 'hint' }, 'From the RUSHED website'), el('div', { class: 'row-btns' }, todo.map(g =>
+        el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => trackIncomeGame({ universe_id: Number(g.universe_id), place_id: Number(g.place_id), name: g.name, thumb_url: g.thumb_url })) }, `+ ${g.name}`)))] : []));
+    }
+
+    /* Roblox lookups (public data through roproxy, same as Website Games) */
+    const rpx = url => fetch(url, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    async function robloxDetails(uids) {
+      if (!uids.length) return [];
+      const ids = uids.join(',');
+      const [det, ic] = await Promise.all([
+        rpx(`https://games.roproxy.com/v1/games?universeIds=${ids}`),
+        rpx(`https://thumbnails.roproxy.com/v1/games/icons?universeIds=${ids}&size=150x150&format=Png&isCircular=false`),
+      ]);
+      const icons = new Map(((ic && ic.data) || []).map(i => [String(i.targetId), i.imageUrl]));
+      return ((det && det.data) || []).map(d => ({
+        universe_id: Number(d.id), place_id: Number(d.rootPlaceId), name: d.name || 'Untitled', creator_name: d.creator ? d.creator.name : null,
+        playing: d.playing, visits: d.visits, thumb_url: icons.get(String(d.id)) || null,
+      }));
+    }
+    async function searchRoblox(q) {
+      const id = placeId(q) || (String(q).match(/^\s*(\d{5,})\s*$/) || [])[1];
+      if (id) {
+        const u = await rpx(`https://apis.roproxy.com/universes/v1/places/${id}/universe`);
+        const tries = [u && u.universeId ? String(u.universeId) : null, id].filter(Boolean);
+        for (const uid of [...new Set(tries)]) { const r = await robloxDetails([uid]); if (r.length) return r; }
+        return [];
+      }
+      const res = await rpx(`https://apis.roproxy.com/search-api/omni-search?searchQuery=${encodeURIComponent(q)}&sessionId=${crypto.randomUUID ? crypto.randomUUID() : Date.now()}&pageType=all`);
+      if (!res) throw new Error('Roblox search didn\'t answer. Paste the game link or ID instead.');
+      const uids = [...new Set((res.searchResults || []).flatMap(s => s.contents || []).filter(c => c.contentType === 'Game' && c.universeId && !c.isSponsored).map(c => String(c.universeId)))].slice(0, 8);
+      const list = await robloxDetails(uids);
+      return uids.map(u => list.find(x => String(x.universe_id) === u)).filter(Boolean);
+    }
+    async function trackIncomeGame(r) {
+      if (!isIncomeEditor()) return;
+      if (incGames.some(g => String(g.universe_id) === String(r.universe_id))) return toast(`"${r.name}" is already tracked.`);
+      const { data, error } = await sb.from('income_games').insert({
+        universe_id: r.universe_id, place_id: r.place_id || null, name: r.name, creator_name: r.creator_name || null,
+        thumb_url: /^https:\/\//.test(r.thumb_url || '') ? r.thumb_url : null, cx_url: cxUrl(r.universe_id, r.name),
+      }).select().single();
+      if (error) return toast(friendly(error), true);
+      const { data: msg } = await sb.rpc('income_cx_fetch', { gid: data.id });
+      await incReload(`Now tracking "${r.name}". ${msg || ''}`);
+      incSearch = incSearch.filter(x => x.universe_id !== r.universe_id); paintIncomeResults();
+      setTimeout(() => { if (isIncomeViewer()) sb.rpc('income_tick').then(() => incReload()); }, 8000);
+    }
+    function paintIncomeResults() {
+      $('#inc-results').replaceChildren(...incSearch.map(r => {
+        const tracked = incGames.some(g => String(g.universe_id) === String(r.universe_id));
+        return el('div', { class: 'inc-result' },
+          r.thumb_url ? el('img', { src: r.thumb_url, alt: '', loading: 'lazy' }) : '',
+          el('div', {}, el('b', {}, r.name), el('small', {}, `${r.creator_name ? `by ${r.creator_name} · ` : ''}Universe #${r.universe_id} · ${fmt(r.visits)} visits · ${fmt(r.playing)} playing`)),
+          tracked ? pill('approved', 'Tracked') : el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => trackIncomeGame(r)) }, 'TRACK ↗'));
+      }));
+    }
+
+    function bindIncome() {
+      if (incBound) return;
+      incBound = true;
+      ['#inc-f-game', '#inc-f-kind', '#inc-f-cur'].forEach(s => $(s).addEventListener('change', () => { incShow = 50; paintIncomeEntries(); }));
+      $('#inc-search-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const q = $('#inc-q').value.trim(), note = $('#inc-search-note');
+        if (!q) return say(note, 'Type a game name, paste its Roblox link, or enter its ID.', true);
+        busy($('button[type=submit]', e.currentTarget), async () => {
+          say(note, 'Searching Roblox…');
+          try {
+            incSearch = await searchRoblox(q);
+            say(note, incSearch.length ? `Found ${incSearch.length} game${incSearch.length > 1 ? 's' : ''}. Check it's the right one, then press Track.` : 'No Roblox game found. Try the game link or its ID.', !incSearch.length);
+          } catch (err) { incSearch = []; say(note, err.message, true); }
+          paintIncomeResults();
+        });
+      });
+      const ef = $('#inc-entry-form');
+      const today = dstr(todayN());
+      ef.period_start.value = today; ef.period_end.value = today;
+      ef.game_id.addEventListener('change', () => { if (!ef.game_id.value) ef.share_applied.value = 'true'; });
+      ef.addEventListener('submit', e => {
+        e.preventDefault();
+        const note = $('#inc-entry-note');
+        const row = readIncomeEntry(ef, note); if (!row) return;
+        busy($('button[type=submit]', ef), async () => {
+          if (await incRun(sb.from('income_entries').insert(row), 'Income saved.')) { ef.amount.value = ''; ef.note.value = ''; say(note, 'Saved.'); }
+        });
+      });
+      $('#inc-export').addEventListener('click', () => {
+        const cols = ['period_start', 'period_end', 'game', 'universe_id', 'kind', 'currency', 'amount', 'amount_is', 'rushed_share', 'source', 'source_detail', 'source_url', 'entered_by', 'corrected', 'original_amount', 'note', 'updated_at'];
+        const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const lines = incEntries.map(e => { const g = incGame(e.game_id); return [e.period_start, e.period_end, g ? g.name : 'Whole studio', g ? g.universe_id : '', e.kind, e.currency, e.amount, e.share_applied || !e.game_id ? 'rushed_share' : 'game_total', entryShare(e).toFixed(2), INC_SOURCE[e.source] || e.source, e.source_detail, e.source_url, e.entered_by ? nameOf(e.entered_by) : 'automatic', e.corrected, e.original_amount, e.note, e.updated_at].map(q).join(','); });
+        const blob = new Blob([[cols.join(','), ...lines].join('\n')], { type: 'text/csv' });
+        const a = el('a', { href: URL.createObjectURL(blob), download: `rushed-income-${dstr(todayN())}.csv` }); document.body.append(a); a.click(); a.remove();
+      });
+      $('#inc-check-all').addEventListener('click', e => busy(e.currentTarget, async () => {
+        const msgs = [];
+        for (const g of incGames.filter(x => x.cx_auto)) { const { data, error } = await sb.rpc('income_cx_fetch', { gid: g.id }); msgs.push(error ? friendly(error) : data); }
+        toast(msgs.length ? msgs[msgs.length - 1] : 'No games use automatic reading.');
+        setTimeout(() => sb.rpc('income_tick').then(() => incReload()), 8000);
+      }));
+    }
+
+    // Shared validation for the add form and the correction form.
+    function readIncomeEntry(f, note) {
+      const amount = Number(f.amount.value);
+      if (f.amount.value === '' || !(amount >= 0)) return say(note, 'Enter the amount (0 or more).', true), null;
+      if (!f.period_start.value || !f.period_end.value) return say(note, 'Pick the dates this money covers.', true), null;
+      if (f.period_end.value < f.period_start.value) return say(note, 'The "To" date can\'t be before the "From" date.', true), null;
+      const source = f.source.value, detail = f.source_detail.value.trim();
+      if (source === 'other' && !detail) return say(note, 'Describe where this figure came from.', true), null;
+      const url = f.source_url.value.trim();
+      if (url && !/^https:\/\/\S+$/i.test(url)) return say(note, 'The source link must start with https://', true), null;
+      const gameId = f.game_id ? f.game_id.value : undefined;
+      const row = {
+        kind: f.kind.value, currency: f.currency.value, amount: Math.round(amount * 100) / 100,
+        period_start: f.period_start.value, period_end: f.period_end.value,
+        share_applied: f.share_applied.value === 'true' || gameId === '',
+        source, source_detail: detail || null, source_url: url || null, note: f.note.value.trim() || null,
+      };
+      if (gameId !== undefined) row.game_id = gameId ? Number(gameId) : null;
+      return row;
+    }
+
+    function editIncomeEntry(e) {
+      const g = incGame(e.game_id);
+      const opt = (v, t, cur) => el('option', { value: v, selected: v === cur }, t);
+      const f = el('form', { class: 'form', novalidate: true },
+        el('p', { class: 'muted' }, `${g ? g.name : 'Whole studio'} · ${INC_KIND[e.kind]}. Changing the amount marks it as a manual correction and keeps the original value. Automatic updates never overwrite a correction.`),
+        el('div', { class: 'form-grid' },
+          el('label', {}, 'Type', el('select', { name: 'kind' }, opt('estimated', 'Estimate', e.kind), opt('confirmed', 'Confirmed earnings', e.kind), opt('payout', 'Payout received', e.kind))),
+          el('label', {}, 'Currency', el('select', { name: 'currency' }, opt('ROBUX', 'Robux (R$)', e.currency), opt('USD', 'US dollars (USD)', e.currency))),
+          el('label', {}, 'Amount', el('input', { name: 'amount', type: 'number', min: 0, step: '0.01', value: e.amount })),
+          el('label', {}, 'This amount is', el('select', { name: 'share_applied' }, opt('false', 'The game\'s total revenue', String(e.share_applied)), opt('true', 'Already RUSHED\'s share', String(e.share_applied)))),
+          el('label', {}, 'From', el('input', { name: 'period_start', type: 'date', value: e.period_start })),
+          el('label', {}, 'To', el('input', { name: 'period_end', type: 'date', value: e.period_end })),
+          el('label', {}, 'Source', el('select', { name: 'source' }, Object.entries(INC_SOURCE).map(([k, v]) => opt(k, v, e.source)))),
+          el('label', {}, 'Source details', el('input', { name: 'source_detail', maxlength: 200, value: e.source_detail || '' })),
+          el('label', { class: 'span-2' }, 'Source link', el('input', { name: 'source_url', type: 'url', value: e.source_url || '' })),
+          el('label', { class: 'span-2' }, 'Note', el('input', { name: 'note', maxlength: 500, value: e.note || '' }))));
+      const note = el('p', { class: 'note', role: 'status' });
+      f.append(el('div', { class: 'row-btns' }, el('button', { class: 'btn btn-red', type: 'submit' }, 'SAVE CORRECTION ↗'), el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'CANCEL')), note);
+      f.addEventListener('submit', ev => {
+        ev.preventDefault();
+        const row = readIncomeEntry(f, note); if (!row) return;
+        if (!e.game_id) row.share_applied = true;
+        busy($('button[type=submit]', f), async () => { if (await incRun(sb.from('income_entries').update(row).eq('id', e.id), 'Correction saved.')) dlg.close(); });
+      });
+      openId = null;
+      $('#dlg-status').textContent = 'INCOME · CORRECTION';
+      $('#dlg-title').textContent = `${money(e.amount, e.currency)} · ${periodText(e)}`;
+      $('#dlg-sub').textContent = `Source: ${INC_SOURCE[e.source] || e.source}${e.entered_by ? ` · added by ${nameOf(e.entered_by)}` : ' · read automatically'}`;
+      $('#dlg-body').replaceChildren(f);
+      if (!dlg.open) dlg.showModal();
+    }
+
+    function openIncomeGame(id) {
+      const g = incGame(id); if (!g) return;
+      const y = todayN() - 1;
+      const [cls, txt] = CX_STATUS[g.cx_status] || ['', g.cx_status];
+      const sum = (kind, cur) => { const l = pick(kind, cur, g.id); return l.length ? l.reduce((t, e) => t + entryShare(e), 0) : null; };
+      const sections = [
+        el('div', { class: 'metrics' },
+          metric('RUSHED share', shareLabel(g), `${Number(g.ownership_pct)}% owned · ${Number(g.revenue_share_pct)}% paid out first`),
+          metric('Est. yesterday', (v => (v != null ? money(v, 'ROBUX') : '—'))(windowSum(pick('estimated', 'ROBUX', g.id), y, y).value), 'CreatorExchange'),
+          metric('Confirmed (all)', sum('confirmed', 'ROBUX') != null ? money(sum('confirmed', 'ROBUX'), 'ROBUX') : '—', sum('confirmed', 'USD') != null ? `+ ${money(sum('confirmed', 'USD'), 'USD')}` : ''),
+          metric('Payouts (all)', sum('payout', 'USD') != null ? money(sum('payout', 'USD'), 'USD') : '—', sum('payout', 'ROBUX') != null ? `+ ${money(sum('payout', 'ROBUX'), 'ROBUX')}` : '')),
+        el('div', { class: 'row-btns' },
+          g.place_id ? el('a', { class: 'btn btn-ghost btn-sm', href: `https://www.roblox.com/games/${g.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON ROBLOX ↗') : '',
+          /^https:\/\//.test(g.cx_url || '') ? el('a', { class: 'btn btn-ghost btn-sm', href: g.cx_url, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON CREATOR EXCHANGE ↗') : ''),
+        el('p', { class: 'muted small' }, 'CreatorExchange: ', g.cx_auto ? pill(cls, txt) : pill('', 'Manual only'),
+          ` ${g.cx_checked_at ? `last checked ${ago(g.cx_checked_at)}` : 'not checked yet'}${g.cx_ok_at ? ` · last read ${ago(g.cx_ok_at)}` : ''}${g.cx_name ? ` · page: “${g.cx_name}”` : ''}`),
+        g.cx_note ? el('p', { class: 'notes' }, g.cx_note) : '',
+      ];
+      if (isIncomeEditor()) {
+        const f = el('form', { class: 'form', novalidate: true },
+          el('div', { class: 'form-grid' },
+            el('label', {}, 'RUSHED ownership (%)', el('input', { name: 'own', type: 'number', min: 0, max: 100, step: '0.01', value: g.ownership_pct })),
+            el('label', {}, 'Revenue paid to others first (%)', el('input', { name: 'rs', type: 'number', min: 0, max: 100, step: '0.01', value: g.revenue_share_pct })),
+            el('label', { class: 'span-2' }, 'Share notes', el('input', { name: 'sn', maxlength: 300, value: g.share_note || '', placeholder: 'e.g. 20% to the original dev, RUSHED owns 60% of the rest' })),
+            el('label', { class: 'span-2' }, 'CreatorExchange page', el('input', { name: 'cx', type: 'url', value: g.cx_url || '' }))),
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'auto', checked: g.cx_auto }), ' Read the estimate from CreatorExchange automatically (twice a day)'),
+          el('p', { class: 'hint' }, 'RUSHED share = game total × (100% − revenue paid to others) × ownership. It applies to all of this game\'s figures that were entered as the game\'s total.'));
+        const note = el('p', { class: 'note', role: 'status' });
+        f.append(el('div', { class: 'row-btns' },
+          el('button', { class: 'btn btn-red', type: 'submit' }, 'SAVE ↗'),
+          el('button', { class: 'btn btn-ghost', type: 'button', onclick: ev => busy(ev.currentTarget, async () => {
+            const { data, error } = await sb.rpc('income_cx_fetch', { gid: g.id });
+            say(note, error ? friendly(error) : data, !!error);
+            setTimeout(() => sb.rpc('income_tick').then(async () => { await incReload(); if (dlg.open) openIncomeGame(g.id); }), 8000);
+          }) }, 'CHECK CREATOREXCHANGE NOW ↻'),
+          el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => confirm(`Stop tracking "${g.name}"? All of its income entries are deleted too. Export a CSV first if you need them.`) && incRun(sb.from('income_games').delete().eq('id', g.id), 'Stopped tracking.').then(ok => ok && dlg.close()) }, 'STOP TRACKING')), note);
+        f.addEventListener('submit', ev => {
+          ev.preventDefault();
+          const own = Number(f.own.value), rs = Number(f.rs.value), cx = f.cx.value.trim();
+          if (f.own.value === '' || own < 0 || own > 100 || f.rs.value === '' || rs < 0 || rs > 100) return say(note, 'Percentages must be between 0 and 100.', true);
+          if (cx && !/^https:\/\/creatorexchange\.io\//i.test(cx)) return say(note, 'The CreatorExchange page must start with https://creatorexchange.io/', true);
+          busy($('button[type=submit]', f), async () => {
+            if (await incRun(sb.from('income_games').update({ ownership_pct: own, revenue_share_pct: rs, share_note: f.sn.value.trim() || null, cx_url: cx || null, cx_auto: f.auto.checked }).eq('id', g.id), 'Saved.')) openIncomeGame(g.id);
+          });
+        });
+        sections.push(el('section', { class: 'dlg-sec' }, el('h3', {}, 'Ownership, revenue shares & automatic reading'), f));
+      } else if (g.share_note) sections.push(el('p', { class: 'notes' }, g.share_note));
+      const mine = incEntries.filter(e => e.game_id === g.id);
+      sections.push(el('section', { class: 'dlg-sec' }, el('h3', {}, `Income entries (${mine.length})`),
+        mine.length ? el('div', { class: 'table income-entries', role: 'table' }, mine.slice(0, 60).map(entryRow)) : el('p', { class: 'empty' }, 'No income recorded for this game yet.')));
+      openId = null;
+      $('#dlg-status').textContent = `INCOME · UNIVERSE #${g.universe_id}`;
+      $('#dlg-title').textContent = g.name;
+      $('#dlg-sub').textContent = `${g.creator_name ? `by ${g.creator_name} · ` : ''}tracked since ${new Date(g.created_at).toLocaleDateString()}`;
+      $('#dlg-body').replaceChildren(...sections);
+      if (!dlg.open) dlg.showModal();
+    }
+
   }
 })();

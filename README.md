@@ -49,6 +49,19 @@ Staff can press *Scan Roblox now* to run a scan straight away. Roblox doesn't sh
 
 After updating `supabase/setup.sql`, run the whole file again in the SQL Editor. It's safe to run more than once.
 
+### Income tracking
+
+*Dashboard → Income* shows what RUSHED earns from its Roblox games. **Founders, Co-Founders and Management** can see it; only **owners** can add games, enter figures or correct them (the database enforces this).
+
+- **Track a game:** search Roblox by name, or paste a link, Place ID or Universe ID, then press *Track*. Games already on the website can be added in one click.
+- **Estimated revenue (automatic):** Roblox has no public revenue API, so the database reads the public "yesterday's revenue" estimate (Robux) from each game's CreatorExchange page about twice a day. It only uses what's visible without logging in. If a value can't be read clearly, nothing is saved. If CreatorExchange blocks or rate-limits the request, automatic reading pauses for 24 hours and you add figures by hand. Owners can turn automatic reading off at any time.
+- **Confirmed earnings and payouts (manual):** enter real numbers from the Roblox Creator Hub, DevEx cash-outs or payment records with *Add income by hand*. Each entry needs a source.
+- **Robux and USD stay separate**, and estimated, confirmed and payout figures are never added together. Days with no data stay empty.
+- **RUSHED's share:** set each game's ownership % and the % of revenue paid to others first (e.g. the original developer). RUSHED share = game total × (100% − shared %) × ownership %. Entries marked "already RUSHED's share" aren't changed.
+- **Corrections:** press *FIX* on any entry. The original value is kept, the correction is marked, and automatic updates never overwrite it. Changes are recorded in the activity log without amounts.
+
+To set it up, run the whole `supabase/setup.sql` again in the SQL Editor.
+
 ### Moving games from the old dashboard
 
 The old dashboard kept its games in one browser. Sign in to the new dashboard as an owner **in that same browser** and *Settings → Import from the old dashboard* offers to copy them in. A backup file exported from the old dashboard works too.

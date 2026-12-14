@@ -127,6 +127,7 @@
           <a href="#team" data-view="team"><i>☺</i><span class="nav-txt"><b>Team &amp; Roles</b><small>Members &amp; verification</small></span><span class="badge" id="badge-team" hidden></span></a>
           <a href="#tickets" data-view="tickets" data-staff><i>🎫</i><span class="nav-txt"><b>Tickets &amp; Forms</b><small>Discord tickets &amp; staff apps</small></span><span class="badge" id="badge-tickets" hidden></span></a>
           <a href="#messenger" data-view="messenger" data-founder><i>💬</i><span class="nav-txt"><b>Bot Messenger</b><small>Founder anonymous DMs</small></span></a>
+          <a href="#income" data-view="income" data-income hidden><i>$</i><span class="nav-txt"><b>Income</b><small>Studio earnings per game</small></span></a>
           <a href="#site-games" data-view="site-games" data-founder><i>🌐</i><span class="nav-txt"><b>Website Games</b><small>Publish to main site</small></span></a>
           <a href="#activity" data-view="activity" data-staff><i>⟲</i><span class="nav-txt"><b>Activity Log</b><small>Full team history</small></span></a>
           <a href="#settings" data-view="settings" data-owner><i>⚙</i><span class="nav-txt"><b>Owner Settings</b><small>Discord bot &amp; webhooks</small></span></a>
@@ -843,6 +844,105 @@
             <div class="cards" id="sg-list"></div>
             <p class="empty" id="sg-empty">No dashboard-published games yet. Paste a Roblox game link on the left to add one instantly.</p>
           </div>
+        </div>
+      </section>
+
+      <!-- Income (Founder, Co-Founder & Management can view; owners can edit) -->
+      <section class="view" id="view-income" hidden aria-labelledby="h-income">
+        <header class="view-head">
+          <div>
+            <span class="eyebrow">STUDIO INCOME</span>
+            <h1 id="h-income">What RUSHED earns.</h1>
+          </div>
+          <div class="row-btns">
+            <button class="btn btn-ghost" type="button" id="inc-export">EXPORT CSV ↓</button>
+            <button class="btn btn-ghost" type="button" id="inc-check-all" data-owner>CHECK CREATOREXCHANGE ↻</button>
+          </div>
+        </header>
+        <p class="muted" style="margin:-10px 0 0">Robux and USD are always kept apart. <b>Estimated</b> figures come from CreatorExchange's public estimates, <b>confirmed</b> figures are real earnings from the Roblox Creator Hub, and <b>payouts</b> are money RUSHED actually received. Every number shows where it came from. Days with no data are left empty, never filled in.</p>
+        <p class="setup-warn wide" id="inc-setup" hidden></p>
+
+        <div class="stats">
+          <div class="stat"><span>Total estimated · RUSHED share</span><b id="inc-t-est">—</b><small id="inc-t-est-sub"></small></div>
+          <div class="stat"><span>Total confirmed · RUSHED share</span><b id="inc-t-conf">—</b><small id="inc-t-conf-sub"></small></div>
+          <div class="stat"><span>Payouts received</span><b id="inc-t-pay">—</b><small id="inc-t-pay-sub"></small></div>
+          <div class="stat"><span>Last updated</span><b id="inc-t-upd" style="font-size:22px">—</b><small id="inc-t-upd-sub"></small></div>
+        </div>
+        <div class="stats">
+          <div class="stat"><span>Daily · yesterday (UTC)</span><b id="inc-d">—</b><small id="inc-d-sub"></small></div>
+          <div class="stat"><span>Weekly · last 7 days</span><b id="inc-w">—</b><small id="inc-w-sub"></small></div>
+          <div class="stat"><span>Monthly · last 30 days</span><b id="inc-m">—</b><small id="inc-m-sub"></small></div>
+          <div class="stat"><span>Tracked games</span><b id="inc-games-n">0</b><small id="inc-cx-state"></small></div>
+        </div>
+
+        <div class="box">
+          <div class="box-head"><b>Income history</b><span class="hint">RUSHED share · last 90 days · gaps = no data</span></div>
+          <div class="charts" id="inc-charts"></div>
+        </div>
+
+        <div class="box">
+          <div class="box-head"><b>Earnings per game</b><span class="hint">RUSHED share after ownership &amp; revenue shares</span></div>
+          <div class="table income-table" role="table" aria-label="Income per game">
+            <div class="tr th" role="row"><span role="columnheader">Game</span><span role="columnheader">RUSHED share</span><span role="columnheader">Est. yesterday</span><span role="columnheader">Est. 30 days</span><span role="columnheader">Confirmed 30 days</span><span role="columnheader">Payouts (all)</span><span role="columnheader">CreatorExchange</span><span role="columnheader"><span class="sr">Actions</span></span></div>
+            <div id="inc-rows" role="rowgroup"></div>
+          </div>
+          <p class="empty" id="inc-rows-empty">No games tracked yet.</p>
+        </div>
+
+        <div class="grid-2" data-owner>
+          <form class="box form" id="inc-search-form" novalidate>
+            <div class="box-head"><b>Track a game</b><span class="hint">Search Roblox by name, link or ID</span></div>
+            <div class="inline">
+              <label>Game name, Roblox link, Place ID or Universe ID<input name="q" id="inc-q" required placeholder="Push the Rock · 139574563597312"></label>
+              <button class="btn btn-red" type="submit">SEARCH ↗</button>
+            </div>
+            <p class="note" id="inc-search-note" role="status"></p>
+            <div class="cards" id="inc-results"></div>
+            <div id="inc-quick"></div>
+          </form>
+
+          <form class="box form" id="inc-entry-form" novalidate>
+            <div class="box-head"><b>Add income by hand</b><span class="hint">Owners only</span></div>
+            <div class="form-grid">
+              <label>Game<select name="game_id" id="inc-e-game"></select></label>
+              <label>Type<select name="kind">
+                <option value="confirmed">Confirmed earnings (Creator Hub)</option>
+                <option value="payout">Payout received</option>
+                <option value="estimated">Estimate</option></select></label>
+              <label>Currency<select name="currency"><option value="ROBUX">Robux (R$)</option><option value="USD">US dollars (USD)</option></select></label>
+              <label>Amount<input name="amount" type="number" min="0" step="0.01" required></label>
+              <label>From<input name="period_start" type="date" required></label>
+              <label>To<input name="period_end" type="date" required></label>
+              <label class="span-2">This amount is<select name="share_applied">
+                <option value="false">The game's total revenue (RUSHED's share is worked out)</option>
+                <option value="true">Already RUSHED's own share</option></select></label>
+              <label>Source<select name="source">
+                <option value="roblox_creator_hub">Roblox Creator Hub analytics</option>
+                <option value="roblox_devex">Roblox DevEx cash-out</option>
+                <option value="payment_record">Payment / bank record</option>
+                <option value="creatorexchange">CreatorExchange (copied by hand)</option>
+                <option value="other">Other (describe it)</option></select></label>
+              <label>Source details<input name="source_detail" maxlength="200" placeholder="e.g. Creator Hub → Monetization, Dec 2026"></label>
+              <label class="span-2">Source link <span class="opt">(optional)</span><input name="source_url" type="url" placeholder="https://…"></label>
+              <label class="span-2">Note <span class="opt">(optional)</span><input name="note" maxlength="500"></label>
+            </div>
+            <div class="row-btns"><button class="btn btn-red" type="submit">SAVE ENTRY ↗</button></div>
+            <p class="note" id="inc-entry-note" role="status"></p>
+          </form>
+        </div>
+
+        <div class="box">
+          <div class="box-head"><b>All income entries</b><span class="hint" id="inc-e-count"></span></div>
+          <div class="filters filters-inc">
+            <label>Game<select id="inc-f-game"></select></label>
+            <label>Type<select id="inc-f-kind"><option value="">All types</option><option value="estimated">Estimated</option><option value="confirmed">Confirmed</option><option value="payout">Payouts</option></select></label>
+            <label>Currency<select id="inc-f-cur"><option value="">Both</option><option value="ROBUX">Robux</option><option value="USD">USD</option></select></label>
+          </div>
+          <div class="table income-entries" role="table" aria-label="Income entries">
+            <div class="tr th" role="row"><span role="columnheader">Period</span><span role="columnheader">Game</span><span role="columnheader">Type</span><span role="columnheader">Amount</span><span role="columnheader">RUSHED share</span><span role="columnheader">Source</span><span role="columnheader"><span class="sr">Actions</span></span></div>
+            <div id="inc-entries" role="rowgroup"></div>
+          </div>
+          <p class="empty" id="inc-entries-empty">No income recorded yet.</p>
         </div>
       </section>
 

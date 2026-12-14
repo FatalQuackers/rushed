@@ -1291,3 +1291,297 @@ begin
   end loop;
 exception when others then null;
 end $$;
+
+-- =====================================================================
+-- INCOME TRACKING (owners + Management can view, owners can edit)
+-- ---------------------------------------------------------------------
+-- * Roblox has no public revenue API, so "confirmed" earnings and received
+--   payouts are entered by owners (from the Roblox Creator Hub / DevEx).
+-- * Estimated revenue is read automatically from the PUBLIC game page on
+--   creatorexchange.io (no login, no paid features). If CreatorExchange
+--   blocks or rate-limits the request, the database stops asking for 24h
+--   and owners use manual entry. Nothing is ever guessed: if a number
+--   can't be read unambiguously, nothing is saved.
+-- * Robux and USD are stored separately and never mixed or converted.
+-- =====================================================================
+create or replace function public.is_income_viewer() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role() in ('founder','co_founder','management'), false)
+$$;
+
+create table if not exists public.income_games (
+  id                bigint generated always as identity primary key,
+  universe_id       bigint not null unique,
+  place_id          bigint,
+  name              text not null,
+  creator_name      text,
+  thumb_url         text,
+  ownership_pct     numeric(5,2) not null default 100 check (ownership_pct between 0 and 100),   -- RUSHED's stake in the game
+  revenue_share_pct numeric(5,2) not null default 0   check (revenue_share_pct between 0 and 100), -- % of revenue paid to others first (devs, partners)
+  share_note        text,
+  cx_url            text,
+  cx_auto           boolean not null default true,
+  cx_status         text not null default 'waiting',   -- waiting | ok | no_data | not_found | blocked | error
+  cx_note           text,
+  cx_checked_at     timestamptz,
+  cx_ok_at          timestamptz,
+  cx_name           text,
+  added_by          uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+
+create table if not exists public.income_entries (
+  id              bigint generated always as identity primary key,
+  game_id         bigint references public.income_games(id) on delete cascade,  -- null = studio-wide payout (e.g. a DevEx cash-out)
+  kind            text not null check (kind in ('estimated','confirmed','payout')),
+  currency        text not null check (currency in ('ROBUX','USD')),
+  amount          numeric(18,2) not null check (amount >= 0),
+  period_start    date not null,
+  period_end      date not null,
+  share_applied   boolean not null default false,   -- true = amount is already RUSHED's own share
+  source          text not null check (source in ('creatorexchange','roblox_creator_hub','roblox_devex','payment_record','other')),
+  source_detail   text,
+  source_url      text,
+  evidence        text,                              -- what the automatic reader saw (for checking)
+  note            text,
+  corrected       boolean not null default false,
+  original_amount numeric(18,2),
+  entered_by      uuid references public.profiles(id) on delete set null default auth.uid(),
+  updated_by      uuid references public.profiles(id) on delete set null,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  check (period_end >= period_start),
+  check (source <> 'other' or coalesce(trim(source_detail), '') <> '')
+);
+create index if not exists income_entries_game_idx on public.income_entries (game_id, period_start);
+create unique index if not exists income_entries_cx_uniq on public.income_entries (game_id, period_start, kind, source) where source = 'creatorexchange';
+
+create table if not exists public.income_settings (
+  id            boolean primary key default true check (id),
+  cx_enabled    boolean not null default true,
+  blocked_until timestamptz,
+  last_error    text,
+  last_ok       timestamptz
+);
+insert into public.income_settings (id) values (true) on conflict do nothing;
+
+create table if not exists public.income_cx_requests (   -- CreatorExchange page requests waiting for an answer
+  id      bigint primary key,
+  game_id bigint not null references public.income_games(id) on delete cascade,
+  sent_at timestamptz not null default now()
+);
+
+-- Remember who changed what; a person editing an amount marks it as a manual correction.
+create or replace function public.income_entry_touch() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' then
+    new.updated_at := now();
+    if auth.uid() is not null and coalesce(current_setting('rushed.income_system', true), '') <> 'on' then
+      new.updated_by := auth.uid();
+      if new.amount is distinct from old.amount then
+        new.corrected := true;
+        new.original_amount := coalesce(old.original_amount, old.amount);
+      end if;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists income_entry_touch on public.income_entries;
+create trigger income_entry_touch before update on public.income_entries for each row execute function public.income_entry_touch();
+
+create or replace function public.income_game_touch() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin new.updated_at := now(); return new; end $$;
+drop trigger if exists income_game_touch on public.income_games;
+create trigger income_game_touch before update on public.income_games for each row execute function public.income_game_touch();
+
+-- Activity log lines never include amounts (Scout Leads can read the log).
+create or replace function public.income_log() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare gname text;
+begin
+  if auth.uid() is null or pg_trigger_depth() > 1 or coalesce(current_setting('rushed.income_system', true), '') = 'on' then return null; end if;
+  if tg_table_name = 'income_games' then
+    perform log_activity(format('%s income tracking for %s', case tg_op when 'INSERT' then 'started' when 'DELETE' then 'stopped' else 'updated' end,
+                                coalesce(new.name, old.name)));
+  else
+    select name into gname from income_games where id = coalesce(new.game_id, old.game_id);
+    perform log_activity(format('%s %s income entry for %s', case tg_op when 'INSERT' then 'added' when 'DELETE' then 'deleted' else 'corrected' end,
+                                case coalesce(new.kind, old.kind) when 'estimated' then 'an estimated' when 'confirmed' then 'a confirmed' else 'a payout' end,
+                                coalesce(gname, 'the studio')));
+  end if;
+  return null;
+end $$;
+drop trigger if exists income_games_log on public.income_games;
+create trigger income_games_log after insert or update or delete on public.income_games for each row execute function public.income_log();
+drop trigger if exists income_entries_log on public.income_entries;
+create trigger income_entries_log after insert or update or delete on public.income_entries for each row execute function public.income_log();
+
+alter table public.income_games enable row level security;
+alter table public.income_entries enable row level security;
+alter table public.income_settings enable row level security;
+alter table public.income_cx_requests enable row level security;
+drop policy if exists "income viewers read games" on public.income_games;
+drop policy if exists "owners manage income games" on public.income_games;
+drop policy if exists "income viewers read entries" on public.income_entries;
+drop policy if exists "owners manage income entries" on public.income_entries;
+drop policy if exists "income viewers read settings" on public.income_settings;
+drop policy if exists "owners change income settings" on public.income_settings;
+create policy "income viewers read games" on public.income_games for select to authenticated using (public.is_income_viewer());
+create policy "owners manage income games" on public.income_games for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "income viewers read entries" on public.income_entries for select to authenticated using (public.is_income_viewer());
+create policy "owners manage income entries" on public.income_entries for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "income viewers read settings" on public.income_settings for select to authenticated using (public.is_income_viewer());
+create policy "owners change income settings" on public.income_settings for update to authenticated using (public.is_owner()) with check (public.is_owner());
+revoke all on public.income_games, public.income_entries, public.income_settings, public.income_cx_requests from anon, authenticated;
+grant select, insert, update, delete on public.income_games, public.income_entries to authenticated;
+grant select on public.income_settings to authenticated;
+grant update (cx_enabled) on public.income_settings to authenticated;
+
+-- Read the "yesterday's revenue" (Robux) figure from a CreatorExchange game page.
+-- Returns null amount unless every match found agrees on one value.
+create or replace function public.income_cx_parse(html text, out amount numeric, out evidence text, out page_title text)
+language plpgsql immutable set search_path = public as $$
+declare txt text; m text[]; vals numeric[] := '{}'; snips text[] := '{}'; v numeric; mult numeric;
+begin
+  page_title := trim(substring(html from '(?i)<title[^>]*>([^<]*)</title>'));
+  -- 1) structured data in the page (keys like "yesterdayRevenue": 16)
+  for m in select regexp_matches(html, '\\?"([A-Za-z_]*(?:yesterday|Yesterday|1d|1D)[A-Za-z_]*(?:rev|Rev|REV)[A-Za-z_]*|(?:rev|Rev)[A-Za-z_]*(?:Yesterday|1d|1D)[A-Za-z_]*)\\?"\s*:\s*\\?"?([0-9]+(?:\.[0-9]+)?)', 'g') loop
+    vals := vals || m[2]::numeric; snips := snips || (m[1] || ': ' || m[2]);
+  end loop;
+  -- 2) the visible stat ("Robux Rev." next to the number)
+  if cardinality(vals) = 0 then
+    txt := regexp_replace(html, '<script[^>]*>.*?</script>', ' ', 'gi');
+    txt := regexp_replace(txt, '<style[^>]*>.*?</style>', ' ', 'gi');
+    txt := regexp_replace(txt, '<noscript[^>]*>.*?</noscript>', ' ', 'gi');
+    txt := regexp_replace(txt, '<img[^>]*alt="([^"]*)"[^>]*>', ' \1 ', 'gi');
+    txt := regexp_replace(txt, '<[^>]+>', ' ', 'g');
+    txt := replace(replace(replace(txt, '&nbsp;', ' '), '&amp;', '&'), '&#x27;', '''');
+    txt := regexp_replace(txt, '\s+', ' ', 'g');
+    for m in select regexp_matches(txt, 'Robux ?Rev\.? ?(?:\(1d\) ?)?(?:R\$ ?)?([0-9][0-9,]*(?:\.[0-9]+)?)([KMB])?(?![0-9.,]| ?%)', 'g')
+             union all
+             select regexp_matches(txt, '(?:^|[^0-9.,%-])([0-9][0-9,]*(?:\.[0-9]+)?)([KMB])? ?Robux ?Rev\.', 'g') loop
+      mult := case m[2] when 'K' then 1e3 when 'M' then 1e6 when 'B' then 1e9 else 1 end;
+      vals := vals || (replace(m[1], ',', '')::numeric * mult);
+      snips := snips || left(substring(txt from greatest(1, position(m[1] in txt) - 40) for 90), 120);
+    end loop;
+  end if;
+  select array_agg(distinct x) into vals from unnest(vals) x;
+  if cardinality(vals) = 1 and vals[1] < 1e10 then
+    amount := vals[1];
+    evidence := left(array_to_string(snips, ' | '), 300);
+  else
+    amount := null;
+    evidence := case when cardinality(vals) > 1 then 'Several different values found, nothing saved: ' || array_to_string(vals::text[], ', ') else null end;
+  end if;
+end $$;
+revoke all on function public.income_cx_parse(text) from public, anon, authenticated;
+
+create or replace function public.income_cx_send(gid bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare g income_games; rid bigint;
+begin
+  select * into g from income_games where id = gid;
+  if g.id is null or coalesce(g.cx_url, '') !~ '^https://creatorexchange\.io/' then return; end if;
+  if exists (select 1 from income_cx_requests where game_id = gid) then return; end if;
+  rid := net.http_get(url := g.cx_url,
+    headers := '{"Accept":"text/html","User-Agent":"RUSHED-Studio-Dashboard/1.0 (+https://fatalquackers.github.io/rushed/)"}'::jsonb,
+    timeout_milliseconds := 20000);
+  insert into income_cx_requests (id, game_id) values (rid, gid) on conflict (id) do nothing;
+  perform set_config('rushed.income_system', 'on', true);
+  update income_games set cx_checked_at = now() where id = gid;
+  perform set_config('rushed.income_system', 'off', true);
+end $$;
+revoke all on function public.income_cx_send(bigint) from public, anon, authenticated;
+
+create or replace function public.income_cx_process() returns int
+language plpgsql security definer set search_path = public as $$
+declare q record; p record; done int := 0; yday date := ((now() at time zone 'utc')::date - 1);
+begin
+  perform set_config('rushed.income_system', 'on', true);
+  for q in select r.id, r.game_id, h.status_code, h.content, h.error_msg
+             from income_cx_requests r join net._http_response h on h.id = r.id order by r.id loop
+    done := done + 1;
+    delete from income_cx_requests where id = q.id;
+    if q.status_code in (401, 403, 429, 503) or coalesce(q.content, '') ~* 'cf-chl|challenge-platform|captcha|just a moment' then
+      -- Protected or rate-limited: stop for a day, never try to get around it.
+      update income_settings set blocked_until = now() + interval '24 hours',
+             last_error = format('CreatorExchange answered %s. Automatic reading paused for 24 hours; use manual entry.', coalesce(q.status_code::text, 'a challenge page')) where id;
+      update income_games set cx_status = 'blocked', cx_note = 'CreatorExchange refused automatic access. Add figures by hand.' where id = q.game_id;
+      continue;
+    end if;
+    if q.status_code = 404 then
+      update income_games set cx_status = 'not_found', cx_note = 'CreatorExchange has no page for this game.' where id = q.game_id;
+      continue;
+    end if;
+    if q.status_code is distinct from 200 then
+      update income_games set cx_status = 'error', cx_note = format('CreatorExchange answered %s %s', coalesce(q.status_code::text, 'nothing'), left(coalesce(q.error_msg, ''), 120)) where id = q.game_id;
+      continue;
+    end if;
+    select * into p from income_cx_parse(q.content);
+    update income_settings set last_ok = now() where id;
+    if p.amount is null then
+      update income_games set cx_status = 'no_data', cx_name = coalesce(nullif(p.page_title, ''), cx_name),
+             cx_note = coalesce(p.evidence, 'The public page shows no readable revenue estimate for this game.') where id = q.game_id;
+      continue;
+    end if;
+    insert into income_entries as e (game_id, kind, currency, amount, period_start, period_end, share_applied, source, source_detail, source_url, evidence, entered_by)
+    select q.game_id, 'estimated', 'ROBUX', p.amount, yday, yday, false, 'creatorexchange',
+           'CreatorExchange public estimate of the game''s revenue yesterday (UTC)', g.cx_url, p.evidence, null
+      from income_games g where g.id = q.game_id
+    on conflict (game_id, period_start, kind, source) where source = 'creatorexchange'
+    do update set amount = excluded.amount, evidence = excluded.evidence, updated_at = now()
+     where not e.corrected;   -- an owner's correction always wins
+    update income_games set cx_status = 'ok', cx_ok_at = now(), cx_note = null, cx_name = coalesce(nullif(p.page_title, ''), cx_name) where id = q.game_id;
+  end loop;
+  delete from income_cx_requests where sent_at < now() - interval '30 minutes';
+  perform set_config('rushed.income_system', 'off', true);
+  return done;
+end $$;
+revoke all on function public.income_cx_process() from public, anon, authenticated;
+
+-- Runs every 15 minutes: read answers, then ask about up to 3 games not checked in 12 hours.
+create or replace function public.income_tick() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s income_settings; got int; gid bigint;
+begin
+  if auth.uid() is not null and not public.is_owner() then raise exception 'Owners only'; end if;
+  got := income_cx_process();
+  select * into s from income_settings where id;
+  if s.cx_enabled and (s.blocked_until is null or s.blocked_until < now()) then
+    for gid in select id from income_games
+                where cx_auto and cx_url is not null and (cx_checked_at is null or cx_checked_at < now() - interval '12 hours')
+                order by cx_checked_at nulls first limit 3 loop
+      perform income_cx_send(gid);
+    end loop;
+  end if;
+  return jsonb_build_object('processed', got, 'waiting', (select count(*) from income_cx_requests));
+end $$;
+revoke all on function public.income_tick() from public, anon;
+grant execute on function public.income_tick() to authenticated;
+
+-- "Check now" button (owners). At most once every 10 minutes per game.
+create or replace function public.income_cx_fetch(gid bigint) returns text
+language plpgsql security definer set search_path = public as $$
+declare s income_settings; g income_games;
+begin
+  if not public.is_owner() then raise exception 'Owners only'; end if;
+  select * into s from income_settings where id;
+  select * into g from income_games where id = gid;
+  if g.id is null then return 'Game not found.'; end if;
+  if not s.cx_enabled then return 'Automatic CreatorExchange reading is turned off.'; end if;
+  if s.blocked_until > now() then return format('CreatorExchange refused access; paused until %s UTC. Use manual entry.', to_char(s.blocked_until at time zone 'utc', 'YYYY-MM-DD HH24:MI')); end if;
+  if g.cx_checked_at > now() - interval '10 minutes' then
+    perform income_cx_process();
+    return 'Checked in the last 10 minutes. Refresh in a moment for the result.';
+  end if;
+  perform income_cx_send(gid);
+  return 'Asked CreatorExchange. The result shows up within a minute.';
+end $$;
+revoke all on function public.income_cx_fetch(bigint) from public, anon;
+grant execute on function public.income_cx_fetch(bigint) to authenticated;
+
+do $$ begin perform cron.unschedule('rushed-income-cx'); exception when others then null; end $$;
+select cron.schedule('rushed-income-cx', '*/15 * * * *', 'select public.income_tick()');
