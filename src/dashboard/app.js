@@ -489,13 +489,386 @@
       if (isOwner()) renderSettings();
     }
 
-    /* ---------- Scout Tools (Calculators, Quick Lookup, DevEx, Openers & Bot Commands) ---------- */
+    /* ---------- Scout Tools (Discovery Valuation, Scripts, Calculators, Lookup & Bot Commands) ---------- */
     let toolsReady = false;
     function initTools() {
       if (toolsReady) return;
       toolsReady = true;
 
-      // 1. Efficiency & Takeover Score Calculator
+      const money = n => '$' + Math.round(Number(n) || 0).toLocaleString();
+      const copyWithFeedback = async (text, btn, idleText) => {
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = 'COPIED ✓';
+          setTimeout(() => { btn.textContent = idleText; }, 1800);
+        } catch {
+          toast('Could not copy automatically — select the text and press Ctrl+C.', true);
+        }
+      };
+
+      // Sub-tab + Search state
+      let activeToolTab = 'valuation';
+      let activeScriptCat = 'all';
+      let activeScriptId = 'discovery_questions';
+      let scriptDirty = false;
+      const searchInput = $('#tools-search');
+      const searchClear = $('#tools-search-clear');
+      const searchStatus = $('#tools-search-status');
+      const searchEmpty = $('#tools-search-empty');
+
+      const OWNER_META = {
+        sole:      { label: 'Sole owner (100%)',          mult:  0.5,  note: 'Sole owner — clean, fast transfer (+0.5x)' },
+        group:     { label: 'Studio / Multi-dev group',   mult: -0.25, note: 'Group-owned — verify Rank 255 holder (-0.25x)' },
+        co_owners: { label: 'Co-owners / Rev-share',      mult: -0.5,  note: 'Rev-share partners — all owners must sign off (-0.5x)' },
+        investors: { label: 'Investors / Revenue split',  mult: -1.0,  note: 'External investors — buyout & cap-table risk (-1.0x)' },
+      };
+      const TRAFFIC_META = {
+        organic: { label: 'Mostly organic',          mult:  1.0, note: 'Mostly organic traffic — strong algorithm signal (+1.0x)' },
+        mixed:   { label: 'Mixed (Organic + Ads)',   mult:  0.0, note: 'Mixed organic + sponsor traffic (neutral)' },
+        paid:    { label: 'Mostly paid ads/sponsors', mult: -1.5, note: 'Ad-dependent traffic — risk of CCU drop (-1.5x)' },
+      };
+
+      // 1. Deal Discovery & Valuation Calculator (5 Discovery Questions)
+      let lastDiscovery = null;
+      const calcDiscovery = () => {
+        const gameName = $('#dv-game').value.trim() || '[Game Name]';
+        const ownerKey = $('#dv-owner').value;
+        const owner = OWNER_META[ownerKey] || OWNER_META.sole;
+        const grossRobux = Math.max(0, Number($('#dv-robux').value) || 0);
+        const cut = Math.max(0, Math.min(90, Number($('#dv-cut').value) || 0));
+        const directUsdRaw = $('#dv-usd-override').value.trim();
+        const monthlyDevEx = directUsdRaw !== ''
+          ? Math.max(0, Number(directUsdRaw) || 0)
+          : grossRobux * (1 - cut / 100) * 0.0035;
+        const sessionMin = Math.max(0, Number($('#dv-session').value) || 0);
+        const d1 = Math.max(0, Math.min(100, Number($('#dv-d1').value) || 0));
+        const d7 = Math.max(0, Math.min(100, Number($('#dv-d7').value) || 0));
+        const trafficKey = $('#dv-traffic').value;
+        const traffic = TRAFFIC_META[trafficKey] || TRAFFIC_META.organic;
+        const adSpend = Math.max(0, Number($('#dv-ads').value) || 0);
+        const ask = Math.max(0, Number($('#dv-ask').value) || 0);
+        const feePct = Math.max(0, Math.min(50, Number($('#dv-fee').value) || 0));
+
+        const netProfit = Math.max(0, monthlyDevEx - adSpend);
+        const adRatio = monthlyDevEx > 0 ? Math.round((adSpend / monthlyDevEx) * 100) : 0;
+
+        let retTier = 'Average', retMult = 0;
+        if (d1 >= 20 || d7 >= 8 || sessionMin >= 15) { retTier = 'Elite'; retMult = 1.5; }
+        else if (d1 >= 12 || d7 >= 4 || sessionMin >= 9) { retTier = 'Strong'; retMult = 0.75; }
+        else if (d1 < 7 && sessionMin < 5 && (d1 > 0 || sessionMin > 0)) { retTier = 'Weak'; retMult = -1.25; }
+
+        const lowMult = Math.max(2.0, Math.min(12.0, 4.5 + owner.mult + traffic.mult + retMult));
+        const highMult = Math.max(lowMult + 2.0, Math.min(14.0, 7.5 + owner.mult + traffic.mult + retMult));
+        const fairLow = netProfit * lowMult;
+        const fairHigh = netProfit * highMult;
+        const fairMid = (fairLow + fairHigh) / 2;
+        const impliedMult = netProfit > 0 && ask > 0 ? ask / netProfit : null;
+
+        const pillEl = $('#dv-verdict-pill');
+        let verdictLabel = 'PRE-REVENUE', verdictCls = 'pending', headline = 'Pre-revenue / growth potential', subline = 'Value based on retention, organic traction, and monetization upside.';
+        if (netProfit > 0) {
+          if (ask <= 0) {
+            verdictLabel = 'READY TO OFFER'; verdictCls = 'fair-deal';
+            headline = `Suggested opening range: ${money(fairLow)} – ${money(fairHigh)}`;
+            subline = `Based on ${lowMult.toFixed(1)}x–${highMult.toFixed(1)}x monthly net profit (${money(netProfit)}/mo).`;
+          } else if (ask <= fairLow * 1.05) {
+            verdictLabel = 'STRONG BUY'; verdictCls = 'strong-buy';
+            headline = `${money(ask)} is below/at the low end of fair value (${money(fairLow)}–${money(fairHigh)})`;
+            subline = `Fast ${impliedMult.toFixed(1)}-month payback — prioritize handing this to Founders immediately!`;
+          } else if (ask <= fairHigh) {
+            verdictLabel = 'FAIR DEAL'; verdictCls = 'fair-deal';
+            headline = `${money(ask)} sits inside fair value (${money(fairLow)}–${money(fairHigh)})`;
+            subline = `Solid ${impliedMult.toFixed(1)}-month payback. Worth moving straight to Founder review.`;
+          } else if (ask <= fairHigh * 1.45) {
+            verdictLabel = 'NEGOTIATE'; verdictCls = 'negotiate';
+            headline = `${money(ask)} is above target — counter near ${money(fairLow)}–${money(fairMid)}`;
+            subline = `Implied ${impliedMult.toFixed(1)}x monthly profit. Use the Soft Counter script to anchor closer to fair value.`;
+          } else {
+            verdictLabel = 'OVERPRICED'; verdictCls = 'overpriced';
+            headline = `${money(ask)} is well above fair value (${money(fairLow)}–${money(fairHigh)})`;
+            subline = `Implied ${impliedMult.toFixed(1)}x payback. Ask if they're open to rev-share or a lower buyout.`;
+          }
+        }
+        pillEl.className = `pill ${verdictCls}`;
+        pillEl.textContent = verdictLabel;
+        $('#dv-headline').textContent = headline;
+        $('#dv-subline').textContent = subline;
+
+        $('#dv-net-profit').textContent = `${money(netProfit)}/mo`;
+        $('#dv-rev-sub').textContent = monthlyDevEx > 0
+          ? `${money(monthlyDevEx)} DevEx · ${adSpend > 0 ? `${adRatio}% ad spend` : '0% ad spend'}`
+          : 'Enter monthly Robux or DevEx USD';
+        $('#dv-fair-range').textContent = netProfit > 0 ? `${money(fairLow)} – ${money(fairHigh)}` : 'Retention play';
+        $('#dv-mult-sub').textContent = `${lowMult.toFixed(1)}x – ${highMult.toFixed(1)}x net monthly profit`;
+        $('#dv-payback').textContent = impliedMult != null ? `${impliedMult.toFixed(1)} mo` : '—';
+        $('#dv-ask-sub').textContent = ask > 0 ? `Ballpark ask: ${money(ask)}` : 'No ballpark ask entered';
+
+        const basisPrice = ask > 0 ? ask : fairMid;
+        const scoutPay = basisPrice * (feePct / 100);
+        $('#dv-commission').textContent = basisPrice > 0 ? money(scoutPay) : '—';
+        $('#dv-commission-sub').textContent = ask > 0 && netProfit > 0
+          ? `${feePct}% of ask (${money(fairMid * feePct / 100)} at fair mid)`
+          : `${feePct}% finder's fee estimate`;
+
+        const signals = [
+          owner.note,
+          traffic.note,
+          `${retTier} retention (Session ${sessionMin}m · D1 ${d1}% · D7 ${d7}%)`,
+        ];
+        if (monthlyDevEx > 0 && adSpend === 0) signals.push('Zero ad spend — 100% organic profit margin');
+        else if (adRatio >= 40) signals.push(`High ad spend (${adRatio}% of revenue) — verify ROAS`);
+        if (netProfit > 0 && ask > fairHigh) signals.push(`Suggested counter: ${money(fairLow)} – ${money(fairMid)}`);
+        $('#dv-why').replaceChildren(...signals.map(s => el('li', {}, s)));
+
+        lastDiscovery = {
+          gameName, ownerLabel: owner.label, grossRobux, directUsdRaw, monthlyDevEx, adSpend, netProfit,
+          sessionMin, d1, d7, retTier, trafficLabel: traffic.label, ask, fairLow, fairHigh, fairMid,
+          impliedMult, verdictLabel, feePct, scoutPay,
+        };
+      };
+      ['#dv-game', '#dv-owner', '#dv-robux', '#dv-usd-override', '#dv-session', '#dv-d1', '#dv-d7', '#dv-traffic', '#dv-ads', '#dv-ask', '#dv-fee', '#dv-cut']
+        .forEach(s => { const n = $(s); if (n) n.addEventListener('input', calcDiscovery); });
+      calcDiscovery();
+
+      $('#dv-copy-handoff').addEventListener('click', e => {
+        if (!lastDiscovery) return;
+        const d = lastDiscovery;
+        const revLine = d.directUsdRaw !== ''
+          ? `${money(d.monthlyDevEx)}/mo DevEx USD`
+          : `${fmt(d.grossRobux)} gross R$/mo (~${money(d.monthlyDevEx)}/mo DevEx)`;
+        const summary = [
+          `**RUSHED Deal Handoff — ${d.gameName}**`,
+          `• **Ownership:** ${d.ownerLabel}`,
+          `• **Monthly Revenue (30–90d):** ${revLine}`,
+          `• **Retention & Stats:** ${d.sessionMin}m avg session · D1 ${d.d1}% · D7 ${d.d7}% (${d.retTier})`,
+          `• **Current Ad Spend & Traffic:** ${money(d.adSpend)}/mo (${d.trafficLabel}) → **Net Profit: ${money(d.netProfit)}/mo**`,
+          `• **Dev's Ballpark Price:** ${d.ask > 0 ? money(d.ask) : 'Not given yet'}`,
+          ``,
+          `**Valuation Check:** ${d.verdictLabel}${d.netProfit > 0 ? ` · Fair Range: ${money(d.fairLow)}–${money(d.fairHigh)}` : ''}${d.impliedMult != null ? ` · Implied Payback: ${d.impliedMult.toFixed(1)} mo` : ''} · Est. Scout Fee (${d.feePct}%): ${money(d.scoutPay)}`,
+        ].join('\n');
+        copyWithFeedback(summary, e.currentTarget, 'COPY FOUNDER HANDOFF SUMMARY');
+      });
+
+      $('#dv-open-script').addEventListener('click', () => {
+        const g = $('#dv-game').value.trim();
+        if (g) $('#sc-game').value = g;
+        activeScriptCat = 'all';
+        $$('#sc-cat-chips button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scCat === 'all')));
+        activeScriptId = 'discovery_questions';
+        scriptDirty = false;
+        setToolTab('scripts');
+        renderScriptList();
+        paintActiveScript();
+      });
+
+      $('#dv-reset').addEventListener('click', () => {
+        $('#dv-game').value = '';
+        $('#dv-owner').value = 'sole';
+        $('#dv-robux').value = '600000';
+        $('#dv-usd-override').value = '';
+        $('#dv-session').value = '11';
+        $('#dv-d1').value = '16';
+        $('#dv-d7').value = '5';
+        $('#dv-traffic').value = 'organic';
+        $('#dv-ads').value = '150';
+        $('#dv-ask').value = '6500';
+        $('#dv-fee').value = '10';
+        $('#dv-cut').value = '30';
+        calcDiscovery();
+      });
+
+      // 2. Scripts, Applications & Playbook Library
+      const CAT_LABELS = {
+        discovery: 'Discovery & Closing',
+        outreach: 'Cold Outreach',
+        applications: 'Applications & Onboarding',
+        negotiation: 'Negotiation & Pass',
+      };
+      const SCRIPTS = [
+        {
+          id: 'discovery_questions',
+          cat: 'discovery',
+          mode: 'dev',
+          title: '3. Discovery Questions (Once a Dev Replies)',
+          when: 'Use once a developer says "Sure, what are you offering?" — gather these 5 details before handing the deal over to Founders.',
+          build: v => `Awesome! To help our team put together a fair and accurate valuation for ${v.game}, could you share a few quick details?\n\nOwnership: Are you the sole owner, or are there rev-share partners/investors involved?\n\nMonthly Revenue: Roughly what has the game generated in Robux/DevEx over the last 30–90 days?\n\nRetention & Stats: What are your average session time and D1/D7 retention looking like?\n\nCurrent Ad Spend: Are you actively running sponsors/ads right now, or is the current player base mostly organic?\n\nBallpark Price: Do you have a rough number in mind that you’d be happy walking away with?`,
+        },
+        {
+          id: 'app_welcome',
+          cat: 'applications',
+          mode: 'app',
+          title: '⚡ Welcome to Rushed! (Scout Application)',
+          when: 'Send to new scout applicants in Discord tickets or DMs to explain commissions, criteria, and confirm they are ready to follow the playbook.',
+          build: v => `# ⚡ Welcome to Rushed!\nThanks for your interest in scouting for **Rushed**! You are one step away from partnering directly with our acquisition team to help us discover, fund, and scale the next big Roblox hits.\n\nBefore we get you started, here is everything you need to know to succeed with us:\n\n## 🔍 What is a Rushed Scout?\nAs a Scout, your job is to hunt down high-potential, undervalued, or fast-growing games, connect with the owners to gather key metrics, and bring those opportunities directly to us. When **Rushed** acquires or partners with a game you bring to the table, you earn a direct commission based on the final deal size (e.g., a ${v.appFee} finder's fee on a ${v.appDeal} deal = **${v.appPayout} straight to your pocket**—zero hidden cuts).\n\n## 🔑 The Keys to Closing Your First Deal:\nScouting isn't a passive side hustle—if you lock in and treat this like a real pipeline, you can close major payouts fast. Our top scouts master three things:\n- **📘 Follow the Playbook:** Reading and strictly following our scouting criteria is non-negotiable. It breaks down the exact genres, CCU thresholds, and retention metrics we look for. **(Full criteria & guides unlock in the server once you confirm below!)**\n- **⚡ Consistency is King:** The scouts making consistent payouts aren't getting lucky once—they check emerging charts, Discords, and dev forums daily.\n- **⏱️ Speed Wins:** Good games get bought fast. The quicker you spot a rising game and get a warm intro to the dev, the higher your close rate.\n\n## 🌟 Why Scout for Rushed?\n- **Direct Buyer (No Middlemen):** You aren't pitching to a random agency hoping they know a buyer—you are bringing deals straight to **Rushed** (<https://fatalquackers.github.io/rushed/>). Fast decisions, fast payouts.\n- **Beginner Friendly:** New to scouting? We give you the exact outreach scripts, valuation sheets, and checklists you need to look like a pro.\n- **Total Flexibility:** Hunt on your own schedule, at your own pace, from anywhere.\n\n## 🎯 What We’re Currently Buying:\n- **${v.appGenres}**\n- **Active CCU:** ${v.appCcu}\n- **Revenue / Potential:** ${v.appRev}\n\n## 📩 Ready to Lock In?\nReply to this message confirming you've read everything and are ready to follow the playbook, and we’ll unlock your Scout roles and onboarding materials!`,
+        },
+        {
+          id: 'app_accepted',
+          cat: 'applications',
+          mode: 'app',
+          title: 'Scout Application Accepted (Roles Unlocked)',
+          when: 'Send right after an applicant confirms they read the Welcome message and you unlock their Learning / Scout role.',
+          build: v => `Awesome — welcome to the **Rushed** scouting team! ⚡\n\nYour roles are now unlocked. Here’s how to get moving fast:\n1. Sign into the **Rushed Scouting Dashboard**: <https://fatalquackers.github.io/rushed/dashboard/> and link your Discord.\n2. Complete the quick **Scout Academy** modules + drill (takes ~10 mins) and check **Auto-Finder** for live takeover targets.\n3. Use the **Scout Tools** tab for Outreach & Discovery scripts and the Valuation Calculator before bringing deals to Founders.\n\nLet us know in tickets if you have any questions — let’s close your first deal!`,
+        },
+        {
+          id: 'app_clarify',
+          cat: 'applications',
+          mode: 'app',
+          title: 'Scout Application — Quick Follow-Up Questions',
+          when: 'Use when an applicant sends a very short message or needs a quick screening check before onboarding.',
+          build: v => `Hey! Thanks for applying to scout for **Rushed** ⚡\n\nBefore we unlock your roles, could you quickly share:\n1. Your **Roblox username** and **timezone**\n2. Roughly how many hours/week you plan to hunt for games\n3. Have you scouted or worked around Roblox games before? (Totally fine if you're brand new — we have full training!)\n\nOnce you reply, we'll get you set up right away.`,
+        },
+        {
+          id: 'outreach_warm',
+          cat: 'outreach',
+          mode: 'dev',
+          title: '1. Cold Outreach — Warm & Direct (Recommended)',
+          when: 'Best all-around first DM to a solo dev or group owner whose game matches RUSHED acquisition criteria.',
+          build: v => `Hey ${v.dev}! I've been playing ${v.game} and really liked ${v.hook}.\n\nI scout Roblox acquisitions for **RUSHED** (<https://fatalquackers.github.io/rushed/>) — we acquire and invest in original games to scale them with regular updates, thumbnails, and ads. Would you ever be open to a quick chat about a potential acquisition or partnership?`,
+        },
+        {
+          id: 'outreach_casual',
+          cat: 'outreach',
+          mode: 'dev',
+          title: '1b. Cold Outreach — Casual Dev-to-Dev',
+          when: 'Use for indie/younger devs who respond better to a relaxed, zero-pressure DM.',
+          build: v => `Hey ${v.dev}, awesome work on ${v.game} — ${v.hook} stood out right away.\n\nI'm with RUSHED and we're actively buying and partnering on promising Roblox games right now. No pressure at all, just wanted to ask if you'd ever consider selling or partnering on it?`,
+        },
+        {
+          id: 'outreach_stale',
+          cat: 'outreach',
+          mode: 'dev',
+          title: '1c. Re-Engagement (Inactive / Stale Game)',
+          when: 'Use when a game still holds players organically but hasn’t been updated in 60+ days.',
+          build: v => `Hey ${v.dev}! Saw ${v.game} is still holding a solid player base even without recent updates — ${v.hook} clearly has great staying power.\n\nIf you've moved on to other projects or don't have time to keep updating it, my team at **RUSHED** acquires strong games like this so they keep growing while giving the creator a clean payout. Would you be open to hearing an offer?`,
+        },
+        {
+          id: 'outreach_followup',
+          cat: 'outreach',
+          mode: 'dev',
+          title: '2. Polite Follow-Up (No Reply After 3–5 Days)',
+          when: 'Send once 3–5 days after your first DM if the developer hasn’t answered yet.',
+          build: v => `Hey ${v.dev}, just floating this back up in case my last message got buried! Still really love what you built with ${v.game} — let me know if you're ever open to a quick chat with the RUSHED team.`,
+        },
+        {
+          id: 'founder_handoff',
+          cat: 'discovery',
+          mode: 'dev',
+          title: '4. Founder Deal Handoff Brief (Internal)',
+          when: 'Fill in after the developer answers the 5 Discovery Questions and paste directly to Founders (or generate automatically in the Discovery & Valuation Calculator!).',
+          build: v => `**RUSHED Deal Handoff — ${v.game}**\n• **Developer:** ${v.dev}\n• **Ownership:** [Sole owner / Rev-share / Investors]\n• **Monthly Revenue (30–90d):** [Robux / DevEx USD]\n• **Retention & Stats:** [Session time · D1% · D7%]\n• **Current Ad Spend:** [$ / Organic vs Paid]\n• **Ballpark Asking Price:** [$]\n• **Why it stands out:** ${v.hook}`,
+        },
+        {
+          id: 'intro_founders',
+          cat: 'discovery',
+          mode: 'dev',
+          title: '5. Warm Intro to Founders (Closing Handoff)',
+          when: 'Send to the developer once Founders approve the numbers and are ready to make an official offer.',
+          build: v => `Thanks so much for sharing all of that, ${v.dev}! The numbers on ${v.game} look really interesting and our founders would love to put together a proper offer for you.\n\nI'm going to connect you directly with our Founders (**FatalQuackers** & **SHARKDEV_ALT2**) so they can go over valuation, timeline, and terms with you directly. Does Discord work best for a quick chat or group DM?`,
+        },
+        {
+          id: 'neg_counter',
+          cat: 'negotiation',
+          mode: 'dev',
+          title: 'Soft Counter (Ballpark Price Too High)',
+          when: 'Use when a developer quotes an asking price well above fair monthly multiple, without killing the conversation.',
+          build: v => `Appreciate you being upfront about your number, ${v.dev}! We really like ${v.game} and ${v.hook}.\n\nBased on recent monthly DevEx and retention benchmarks, our team would typically need to be closer to [Fair Range] for an all-cash buyout — though if you're set on a higher upside, we could also explore a structured buyout or rev-share + growth budget so you earn more as we scale it. Would either of those be worth exploring?`,
+        },
+        {
+          id: 'neg_revshare',
+          cat: 'negotiation',
+          mode: 'dev',
+          title: 'Rev-Share / Growth Partnership Pitch',
+          when: 'Use when a dev says "I don’t want to sell 100%, I just need funding/ads/updates."',
+          build: v => `Totally understand wanting to stay involved with ${v.game}, ${v.dev} — you built something great with ${v.hook}.\n\nAside from full acquisitions, **RUSHED** also does growth partnerships where we fund sponsors/ads, thumbnails, monetization, and update support in exchange for a fair rev-share split. Want me to get a quick partnership outline from our founders?`,
+        },
+        {
+          id: 'neg_pass',
+          cat: 'negotiation',
+          mode: 'dev',
+          title: 'Polite Pass (Keep the Door Open)',
+          when: 'Use when metrics, ownership, or price don’t fit right now — keeps our studio reputation top-tier for future games.',
+          build: v => `Thanks for taking the time to share the details on ${v.game}, ${v.dev}! After reviewing with our team, it's slightly outside the exact range we're acquiring right now so we'll have to pass for the moment.\n\nSeriously respect what you built though — if metrics climb or you ever launch a new project you want funding or a buyer for, definitely reach back out anytime!`,
+        },
+      ];
+
+      const getScriptVars = () => ({
+        dev: $('#sc-dev').value.trim() || '[Developer]',
+        game: $('#sc-game').value.trim() || '[Game Name]',
+        hook: $('#sc-hook').value.trim() || 'the core loop and retention',
+        appFee: $('#sc-app-fee').value.trim() || '[10%]',
+        appDeal: $('#sc-app-deal').value.trim() || '[$5,000]',
+        appPayout: $('#sc-app-payout').value.trim() || '$[500]',
+        appCcu: $('#sc-app-ccu').value.trim() || '[e.g., 50 – 1,500+ concurrent players]',
+        appGenres: $('#sc-app-genres').value.trim() || '[Genre 1, e.g., Simulators / Tycoons / RNG / Horror]',
+        appRev: $('#sc-app-rev').value.trim() || '[e.g., Games making $500+/mo OR high-retention games that just need better monetization/ads]',
+      });
+
+      const getFilteredScripts = (q = '') => {
+        const needle = q.trim().toLowerCase();
+        return SCRIPTS.filter(s => {
+          if (activeScriptCat !== 'all' && s.cat !== activeScriptCat) return false;
+          if (!needle) return true;
+          const hay = `${s.title} ${s.when} ${CAT_LABELS[s.cat]} ${s.build(getScriptVars())}`.toLowerCase();
+          return hay.includes(needle);
+        });
+      };
+
+      const paintActiveScript = () => {
+        const s = SCRIPTS.find(x => x.id === activeScriptId) || SCRIPTS[0];
+        if (!s) return;
+        $('#sc-active-cat').textContent = CAT_LABELS[s.cat] || s.cat;
+        $('#sc-active-title').textContent = s.title;
+        $('#sc-active-when').textContent = s.when;
+        $('#sc-vars-dev').hidden = s.mode !== 'dev';
+        $('#sc-vars-app').hidden = s.mode !== 'app';
+        if (!scriptDirty) $('#sc-out').value = s.build(getScriptVars());
+      };
+
+      const renderScriptList = (q = '') => {
+        const filtered = getFilteredScripts(q);
+        $('#sc-count').textContent = `${filtered.length} of ${SCRIPTS.length} templates`;
+        if (filtered.length && !filtered.some(s => s.id === activeScriptId)) {
+          activeScriptId = filtered[0].id;
+          scriptDirty = false;
+        }
+        $('#sc-list').replaceChildren(...(filtered.length
+          ? filtered.map(s => el('button', {
+              type: 'button',
+              role: 'option',
+              class: `script-item${s.id === activeScriptId ? ' active' : ''}`,
+              'aria-selected': String(s.id === activeScriptId),
+              onclick: () => {
+                activeScriptId = s.id;
+                scriptDirty = false;
+                renderScriptList(searchInput.value);
+                paintActiveScript();
+              },
+            },
+            el('div', { class: 'script-item-head' },
+              el('span', { class: 'script-cat' }, CAT_LABELS[s.cat] || s.cat)),
+            el('b', {}, s.title),
+            el('small', {}, s.when)))
+          : [el('p', { class: 'empty' }, 'No scripts match that filter.')]));
+        paintActiveScript();
+        return filtered.length;
+      };
+
+      $$('#sc-cat-chips button').forEach(btn => btn.addEventListener('click', () => {
+        activeScriptCat = btn.dataset.scCat;
+        $$('#sc-cat-chips button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+        renderScriptList(searchInput.value);
+      }));
+
+      ['#sc-dev', '#sc-game', '#sc-hook', '#sc-app-fee', '#sc-app-deal', '#sc-app-payout', '#sc-app-ccu', '#sc-app-genres', '#sc-app-rev']
+        .forEach(s => { const n = $(s); if (n) n.addEventListener('input', () => { scriptDirty = false; paintActiveScript(); }); });
+      $('#sc-out').addEventListener('input', () => { scriptDirty = true; });
+      $('#sc-reset-text').addEventListener('click', () => { scriptDirty = false; paintActiveScript(); });
+      ['#sc-copy', '#sc-copy-2'].forEach(sel => {
+        $(sel).addEventListener('click', e => copyWithFeedback($('#sc-out').value, e.currentTarget, 'COPY MESSAGE'));
+      });
+      renderScriptList();
+
+      // 3. Efficiency & Takeover Score Calculator
       const calcTakeoverTool = () => {
         const playing = Math.max(0, Number($('#tc-ccu').value) || 0);
         const visits = Math.max(0, Number($('#tc-visits').value) || 0);
@@ -520,7 +893,7 @@
       ['#tc-ccu', '#tc-visits', '#tc-likes', '#tc-stale', '#tc-growth', '#tc-creator'].forEach(s => $(s).addEventListener('input', calcTakeoverTool));
       calcTakeoverTool();
 
-      // 2. Quick Roblox Lookup
+      // 4. Quick Roblox Lookup
       $('#tool-lookup-form').addEventListener('submit', e => {
         e.preventDefault();
         const raw = $('#tl-input').value.trim(), note = $('#tl-note'), out = $('#tl-result');
@@ -577,14 +950,13 @@
         });
       });
 
-      // 3. DevEx & Revenue Estimator
+      // 5. DevEx & Revenue Estimator
       const calcDevEx = () => {
         const gross = Math.max(0, Number($('#td-robux').value) || 0);
         const cut = Math.max(0, Math.min(90, Number($('#td-cut').value) || 0));
         const net = gross * (1 - cut / 100);
         const usd = net * 0.0035;
         const yr = usd * 12;
-        const money = n => '$' + Math.round(n).toLocaleString();
         $('#td-net').textContent = fmt(net) + ' R$';
         $('#td-usd').textContent = money(usd);
         $('#td-yr').textContent = money(yr);
@@ -592,26 +964,7 @@
       ['#td-robux', '#td-cut'].forEach(s => $(s).addEventListener('input', calcDevEx));
       calcDevEx();
 
-      // 4. Outreach Opener Generator
-      const buildOpener = () => {
-        const dev = $('#to-dev').value.trim() || '[Developer]';
-        const game = $('#to-game').value.trim() || '[Game Name]';
-        const hook = $('#to-hook').value.trim() || 'the core loop and retention';
-        const tone = $('#to-tone').value;
-        const templates = {
-          warm: `Hey ${dev}! I've been playing ${game} and really liked ${hook}.\n\nI scout Roblox acquisitions for RUSHED — we acquire and invest in original games to scale them with regular updates and marketing. Would you ever be open to a quick chat about a potential acquisition or partnership?`,
-          casual: `Hey ${dev}, awesome work on ${game} — ${hook} stood out right away.\n\nI'm with RUSHED and we're actively acquiring promising Roblox games right now. No pressure at all, just wanted to ask if you'd ever consider selling or partnering on it?`,
-          followup: `Hey ${dev}, just floating this back up in case my last message got buried! Still really love what you built with ${game} — let me know if you're ever open to a quick chat with the RUSHED team.`,
-        };
-        $('#to-out').value = templates[tone] || templates.warm;
-      };
-      ['#to-dev', '#to-game', '#to-hook', '#to-tone'].forEach(s => $(s).addEventListener('input', buildOpener));
-      buildOpener();
-      $('#to-copy').addEventListener('click', async e => {
-        try { await navigator.clipboard.writeText($('#to-out').value); e.currentTarget.textContent = 'COPIED ✓'; setTimeout(() => { e.currentTarget.textContent = 'COPY MESSAGE'; }, 1800); } catch {}
-      });
-
-      // 5. Creator Exchange Quick Research
+      // 6. Creator Exchange Quick Research
       const cxForm = $('#tool-cx-form');
       if (cxForm) cxForm.addEventListener('submit', e => {
         e.preventDefault();
@@ -620,7 +973,7 @@
         window.open(`https://creatorexchange.io/search?search=${encodeURIComponent(q)}`, '_blank', 'noopener,noreferrer');
       });
 
-      // 6. Discord Bot Commands Reference
+      // 7. Discord Bot Commands Reference (filterable via tools search)
       const cmds = [
         ['/game <link or Place ID>', 'Live Roblox stats, Efficiency Factor, likes, update age & dashboard dupe check'],
         ['/group <link or Group ID>', 'Group member count, Rank-255 owner profile, shout & public links'],
@@ -633,13 +986,81 @@
         ['/link <code>', 'Links your Discord account using a one-time code from My Account'],
         ['/dashboard', 'Checks your linked dashboard role & gives a direct dashboard link'],
       ];
-      $('#tool-cmds').replaceChildren(...cmds.map(([cmd, desc]) =>
-        el('div', { class: 'cmd-item' },
-          el('code', {}, cmd),
-          el('span', {}, desc),
-          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async e => {
-            try { await navigator.clipboard.writeText(cmd.split(' ')[0]); e.currentTarget.textContent = 'COPIED ✓'; setTimeout(() => { e.currentTarget.textContent = 'COPY'; }, 1400); } catch {}
-          } }, 'COPY'))));
+      const renderCmds = (q = '') => {
+        const needle = q.trim().toLowerCase();
+        const filtered = needle
+          ? cmds.filter(([c, d]) => `${c} ${d}`.toLowerCase().includes(needle))
+          : cmds;
+        $('#tool-cmds').replaceChildren(...filtered.map(([cmd, desc]) =>
+          el('div', { class: 'cmd-item' },
+            el('code', {}, cmd),
+            el('span', {}, desc),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => copyWithFeedback(cmd.split(' ')[0], e.currentTarget, 'COPY') }, 'COPY'))));
+        return filtered.length;
+      };
+      renderCmds();
+
+      // 8. Sub-tab switching & global Scout Tools search
+      const applyToolsView = () => {
+        const q = searchInput.value.trim();
+        const needle = q.toLowerCase();
+        searchClear.hidden = !q;
+
+        if (!needle) {
+          renderScriptList('');
+          renderCmds('');
+          searchStatus.hidden = true;
+          searchEmpty.hidden = true;
+          $$('[data-tool-card]').forEach(c => { c.hidden = false; });
+          $$('[data-tool-panel]').forEach(p => {
+            p.hidden = activeToolTab !== 'all' && p.dataset.toolPanel !== activeToolTab;
+          });
+          return;
+        }
+
+        // Global search across all tools, scripts, and bot commands
+        if (activeScriptCat !== 'all') {
+          activeScriptCat = 'all';
+          $$('#sc-cat-chips button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scCat === 'all')));
+        }
+        const matchedScripts = renderScriptList(needle);
+        const matchedCmds = renderCmds(needle);
+        let visibleCards = 0;
+
+        $$('[data-tool-panel]').forEach(panel => {
+          let panelHits = 0;
+          $$('[data-tool-card]', panel).forEach(card => {
+            let match = false;
+            if (card.id === 'tool-scripts-box') match = matchedScripts > 0;
+            else if (card.id === 'tool-cmds-box') match = matchedCmds > 0;
+            else {
+              const hay = `${card.dataset.keywords || ''} ${card.textContent || ''}`.toLowerCase();
+              match = hay.includes(needle);
+            }
+            card.hidden = !match;
+            if (match) { panelHits++; visibleCards++; }
+          });
+          panel.hidden = panelHits === 0;
+        });
+
+        searchEmpty.hidden = visibleCards > 0;
+        searchStatus.hidden = false;
+        searchStatus.textContent = visibleCards
+          ? `Showing ${visibleCards} matching ${visibleCards === 1 ? 'section' : 'sections'} for “${q}” across all Scout Tools`
+          : `No results for “${q}”`;
+      };
+
+      const setToolTab = tab => {
+        activeToolTab = tab;
+        $$('#tools-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.toolTab === tab)));
+        if (searchInput.value) searchInput.value = '';
+        applyToolsView();
+      };
+
+      $$('#tools-tabs button').forEach(btn => btn.addEventListener('click', () => setToolTab(btn.dataset.toolTab)));
+      searchInput.addEventListener('input', applyToolsView);
+      searchClear.addEventListener('click', () => { searchInput.value = ''; applyToolsView(); searchInput.focus(); });
+      applyToolsView();
     }
 
     const approved = () => games.filter(g => g.status === 'approved');

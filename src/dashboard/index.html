@@ -187,89 +187,235 @@
         <header class="view-head">
           <div>
             <span class="eyebrow">SCOUT TOOLS</span>
-            <h1 id="h-tools">Calculators &amp; utilities.</h1>
-            <p class="muted">Everything you need to score a Roblox game, estimate DevEx revenue, look up live stats, and draft clean developer outreach.</p>
+            <h1 id="h-tools">Calculators, scripts &amp; utilities.</h1>
+            <p class="muted">Everything you need to run deal discovery, value a Roblox game, copy situation-ready scripts, look up live stats, and run Discord bot commands.</p>
           </div>
         </header>
 
-        <div class="grid-2">
-          <!-- Tool 1: Efficiency & Takeover Score Calculator -->
-          <div class="box form" id="tool-calc-box">
-            <div class="box-head"><b>Efficiency &amp; Takeover Score Calculator</b><span class="hint">Live RUSHED formula</span></div>
-            <div class="form-grid">
-              <label>Current CCU<input id="tc-ccu" type="number" min="0" value="450"></label>
-              <label>Total Visits<input id="tc-visits" type="number" min="1" value="150000"></label>
-              <label>Like Ratio (%)<input id="tc-likes" type="number" min="0" max="100" value="90"></label>
-              <label>Days Since Last Update<input id="tc-stale" type="number" min="0" value="65"></label>
-              <label>7-Day CCU Growth (%)<input id="tc-growth" type="number" value="12"></label>
-              <label>Creator Type<select id="tc-creator"><option value="User">Solo Developer</option><option value="Group">Group</option></select></label>
+        <!-- Sub-tabs + instant search bar -->
+        <div class="tools-bar">
+          <div class="tools-bar-top">
+            <div class="chips" id="tools-tabs" role="tablist" aria-label="Scout tool sections">
+              <button type="button" data-tool-tab="valuation" aria-pressed="true">🧮 Discovery &amp; Valuation</button>
+              <button type="button" data-tool-tab="scripts" aria-pressed="false">💬 Scripts &amp; Playbook</button>
+              <button type="button" data-tool-tab="calculators" aria-pressed="false">📊 Takeover &amp; DevEx</button>
+              <button type="button" data-tool-tab="lookup" aria-pressed="false">🔎 Lookup &amp; Research</button>
+              <button type="button" data-tool-tab="commands" aria-pressed="false">🤖 Bot Commands</button>
+              <button type="button" data-tool-tab="all" aria-pressed="false">All Tools</button>
             </div>
-            <div class="tool-result">
-              <div class="tool-out"><span>Takeover Score</span><b id="tc-score">—</b><small>out of 100</small></div>
-              <div class="tool-out"><span>Efficiency Factor</span><b id="tc-eff">—</b><small id="tc-verdict">—</small></div>
-              <div class="tool-out"><span>Acquirable Size</span><b id="tc-size">—</b><small>50–5,000 sweet spot</small></div>
+            <div class="tools-search-wrap">
+              <i class="tools-search-ico" aria-hidden="true">⌕</i>
+              <input id="tools-search" type="search" placeholder="Search tools, scripts, or commands…" aria-label="Search Scout Tools">
+              <button type="button" class="tools-search-clear" id="tools-search-clear" hidden>CLEAR</button>
             </div>
-            <ul class="why" id="tc-why"></ul>
           </div>
-
-          <!-- Tool 2: Quick Roblox Lookup -->
-          <form class="box form" id="tool-lookup-form" novalidate>
-            <div class="box-head"><b>Quick Roblox Game Lookup</b><span class="hint">Instant live stats &amp; dupe check</span></div>
-            <p class="muted small">Paste any Roblox game URL or Place ID to pull live CCU, visits, likes, Efficiency Factor, creator info, and check whether it's already on the dashboard.</p>
-            <div class="inline">
-              <label>Roblox Link or Place ID<input id="tl-input" placeholder="https://www.roblox.com/games/…" required></label>
-              <button class="btn btn-red" type="submit">LOOK UP ↗</button>
-            </div>
-            <p class="note" id="tl-note" role="status"></p>
-            <div id="tl-result" hidden></div>
-          </form>
+          <p class="hint" id="tools-search-status" hidden></p>
         </div>
 
-        <div class="grid-2">
-          <!-- Tool 3: DevEx & Revenue Estimator -->
-          <div class="box form" id="tool-devex-box">
-            <div class="box-head"><b>DevEx &amp; Revenue Estimator</b><span class="hint">30% Roblox fee + $0.0035/R$ DevEx</span></div>
-            <div class="form-grid">
-              <label>Est. Monthly Gross Robux<input id="td-robux" type="number" min="0" value="1000000"></label>
-              <label>Roblox Marketplace Cut (%)<input id="td-cut" type="number" min="0" max="90" value="30"></label>
-            </div>
-            <div class="tool-result">
-              <div class="tool-out"><span>Net Monthly Robux</span><b id="td-net">—</b><small>after Roblox fee</small></div>
-              <div class="tool-out"><span>Monthly DevEx USD</span><b id="td-usd">—</b><small>at $0.0035 / R$</small></div>
-              <div class="tool-out"><span>Annual Run-Rate</span><b id="td-yr">—</b><small>12-month DevEx</small></div>
-            </div>
-          </div>
+        <p class="tools-empty" id="tools-search-empty" hidden>No tools, scripts, or bot commands matched your search. Try another keyword or press Clear.</p>
 
-          <!-- Tool 4: Outreach Opener Generator -->
-          <div class="box form" id="tool-opener-box">
-            <div class="box-head"><b>Outreach Opener Generator</b><span class="hint">Short, professional RUSHED DMs</span></div>
-            <div class="form-grid">
-              <label>Developer Name<input id="to-dev" placeholder="e.g. Alex"></label>
-              <label>Game Name<input id="to-game" placeholder="e.g. Ore Forge Incremental"></label>
-              <label>What stood out about the game<input id="to-hook" placeholder="e.g. the crafting progression &amp; art style"></label>
-              <label>Tone<select id="to-tone"><option value="warm">Warm &amp; direct (recommended)</option><option value="casual">Casual developer-to-developer</option><option value="followup">Polite follow-up</option></select></label>
+        <!-- Panel 1: 5-Point Deal Discovery & Valuation Calculator -->
+        <div class="tools-panel" id="tool-panel-valuation" data-tool-panel="valuation">
+          <div class="box form" id="tool-discovery-box" data-tool-card data-keywords="discovery questions valuation calculator ownership monthly revenue robux devex retention d1 d7 session time ad spend organic ballpark price multiple payback scout commission finder fee handoff">
+            <div class="box-head">
+              <b>Deal Discovery &amp; Valuation Calculator</b>
+              <span class="hint">5-question dev intake → live fair valuation &amp; founder handoff</span>
             </div>
-            <textarea id="to-out" rows="4" readonly></textarea>
-            <div class="row-btns"><button class="btn btn-discord btn-sm" type="button" id="to-copy">COPY MESSAGE</button></div>
-          </div>
-        </div>
+            <p class="muted small">Fill in the 5 details gathered once a developer replies to automatically calculate net monthly profit, fair acquisition range, payback multiple, deal verdict, and estimated scout commission.</p>
 
-        <!-- Tool 5: Creator Exchange & Discord Bot Commands -->
-        <div class="grid-2">
-          <form class="box form" id="tool-cx-form" novalidate>
-            <div class="box-head"><b>Creator Exchange Quick Research</b><span class="hint">Analytics, revenue &amp; thumbnails</span></div>
-            <p class="muted small">Jump straight into <b>creatorexchange.io</b> to check estimated revenue, player trends, or thumbnails for any Roblox game. Every game card on the dashboard also has a 1-click <code>CX ↗</code> link.</p>
-            <div class="inline">
-              <label>Search a game on Creator Exchange<input id="tcx-q" placeholder="e.g. Brookhaven, Pet Simulator, Obby…" required></label>
-              <button class="btn btn-discord" type="submit">SEARCH CX ↗</button>
+            <div class="form-grid">
+              <label>Game Name <span class="opt">(for handoff brief)</span><input id="dv-game" placeholder="e.g. Push the Rock"></label>
+              <label>1 · Ownership
+                <select id="dv-owner">
+                  <option value="sole">Sole Owner (100% clean transfer)</option>
+                  <option value="group">Studio / Multi-Dev Group</option>
+                  <option value="co_owners">Co-Owners / Rev-Share Partners</option>
+                  <option value="investors">Investors / External Revenue Split</option>
+                </select>
+              </label>
             </div>
+
+            <span class="dv-section-lbl">2 · Monthly Revenue (30–90 Day Avg)</span>
+            <div class="form-grid">
+              <label>Avg Monthly Gross Robux<input id="dv-robux" type="number" min="0" value="600000" placeholder="e.g. 600000"></label>
+              <label>…or Direct Monthly DevEx USD <span class="opt">(overrides Robux)</span><input id="dv-usd-override" type="number" min="0" placeholder="Leave blank to calc from Robux"></label>
+            </div>
+
+            <span class="dv-section-lbl">3 · Retention &amp; Engagement Stats</span>
+            <div class="form-grid">
+              <label>Avg Session Time (minutes)<input id="dv-session" type="number" min="0" step="0.5" value="11" placeholder="e.g. 11"></label>
+              <label>Day-1 Retention (%)<input id="dv-d1" type="number" min="0" max="100" step="0.5" value="16" placeholder="e.g. 16"></label>
+              <label>Day-7 Retention (%)<input id="dv-d7" type="number" min="0" max="100" step="0.5" value="5" placeholder="e.g. 5"></label>
+              <label>4 · Traffic Source
+                <select id="dv-traffic">
+                  <option value="organic">Mostly Organic (algorithm / word of mouth)</option>
+                  <option value="mixed">Mixed (Organic + Sponsors / Ads)</option>
+                  <option value="paid">Mostly Paid (Ads / Sponsors heavy)</option>
+                </select>
+              </label>
+            </div>
+
+            <span class="dv-section-lbl">4 &amp; 5 · Current Ad Spend, Ballpark Price &amp; Commission</span>
+            <div class="form-grid">
+              <label>Monthly Ad / Sponsor Spend (USD)<input id="dv-ads" type="number" min="0" value="150" placeholder="e.g. 0"></label>
+              <label>5 · Dev's Ballpark Price (USD)<input id="dv-ask" type="number" min="0" value="6500" placeholder="e.g. 6500"></label>
+              <label>Scout Finder's Fee (%)<input id="dv-fee" type="number" min="0" max="50" step="0.5" value="10"></label>
+              <label>Roblox Marketplace Cut (%)<input id="dv-cut" type="number" min="0" max="90" value="30"></label>
+            </div>
+
+            <div class="dv-verdict-row">
+              <div>
+                <b id="dv-headline">Calculating valuation…</b>
+                <small id="dv-subline">Enter the developer's answers above to score the deal.</small>
+              </div>
+              <span class="pill" id="dv-verdict-pill">—</span>
+            </div>
+
+            <div class="dv-grid">
+              <div class="tool-out"><span>Net Monthly Profit</span><b id="dv-net-profit">—</b><small id="dv-rev-sub">DevEx minus ad spend</small></div>
+              <div class="tool-out"><span>Fair Valuation Range</span><b id="dv-fair-range">—</b><small id="dv-mult-sub">Adjusted monthly multiple</small></div>
+              <div class="tool-out"><span>Implied Payback</span><b id="dv-payback">—</b><small id="dv-ask-sub">At dev's ballpark ask</small></div>
+              <div class="tool-out"><span>Scout Payout</span><b id="dv-commission">—</b><small id="dv-commission-sub">At finder's fee %</small></div>
+            </div>
+
+            <ul class="why" id="dv-why"></ul>
+
             <div class="row-btns">
-              <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/search" target="_blank" rel="noopener noreferrer">BROWSE ANALYTICS ↗</a>
-              <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/thumbnails" target="_blank" rel="noopener noreferrer">THUMBNAIL EXPLORER ↗</a>
-              <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/" target="_blank" rel="noopener noreferrer">OPEN CREATOR EXCHANGE ↗</a>
+              <button type="button" class="btn btn-red btn-sm" id="dv-copy-handoff">COPY FOUNDER HANDOFF SUMMARY</button>
+              <button type="button" class="btn btn-discord btn-sm" id="dv-open-script">OPEN DISCOVERY QUESTIONS SCRIPT ↗</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="dv-reset">RESET</button>
             </div>
-          </form>
-          <div class="box">
+          </div>
+        </div>
+
+        <!-- Panel 2: Scripts, Applications & Outreach Playbook -->
+        <div class="tools-panel" id="tool-panel-scripts" data-tool-panel="scripts" hidden>
+          <div class="box form" id="tool-scripts-box" data-tool-card data-keywords="scripts templates outreach opener discovery questions welcome to rushed application onboarding follow up counter offer rev share partnership polite pass founder handoff closing call stale game">
+            <div class="box-head">
+              <b>Outreach, Discovery &amp; Application Scripts</b>
+              <span class="hint" id="sc-count">12 ready-to-copy templates</span>
+            </div>
+            <div class="chips" id="sc-cat-chips" role="group" aria-label="Filter script category">
+              <button type="button" data-sc-cat="all" aria-pressed="true">All Scripts</button>
+              <button type="button" data-sc-cat="discovery" aria-pressed="false">Discovery &amp; Closing</button>
+              <button type="button" data-sc-cat="outreach" aria-pressed="false">Cold Outreach</button>
+              <button type="button" data-sc-cat="applications" aria-pressed="false">Applications &amp; Onboarding</button>
+              <button type="button" data-sc-cat="negotiation" aria-pressed="false">Negotiation &amp; Pass</button>
+            </div>
+
+            <div class="scripts-split">
+              <div class="script-list" id="sc-list" role="listbox" aria-label="Message templates"></div>
+
+              <div class="box form" style="margin:0">
+                <div class="box-head">
+                  <div>
+                    <span class="script-cat" id="sc-active-cat">—</span>
+                    <b id="sc-active-title" style="display:block;font-size:17px">Select a script</b>
+                  </div>
+                  <button type="button" class="btn btn-discord btn-sm" id="sc-copy">COPY MESSAGE</button>
+                </div>
+                <p class="muted small" id="sc-active-when"></p>
+
+                <!-- Dynamic placeholders: Dev outreach / Discovery fields -->
+                <div class="form-grid" id="sc-vars-dev">
+                  <label>Developer Name<input id="sc-dev" placeholder="e.g. Alex"></label>
+                  <label>Game Name<input id="sc-game" placeholder="e.g. Push the Rock"></label>
+                  <label class="span-2">What stood out / Custom note<input id="sc-hook" placeholder="e.g. the progression loop, art style, and retention"></label>
+                </div>
+
+                <!-- Dynamic placeholders: Application / Welcome fields -->
+                <div class="form-grid" id="sc-vars-app" hidden>
+                  <label>Finder's Fee (%)<input id="sc-app-fee" value="10%"></label>
+                  <label>Example Deal Size<input id="sc-app-deal" value="$5,000"></label>
+                  <label>Example Payout<input id="sc-app-payout" value="$500"></label>
+                  <label>Active CCU Range<input id="sc-app-ccu" value="50 – 1,500+ concurrent players"></label>
+                  <label>Target Genres<input id="sc-app-genres" value="Simulators / Tycoons / RNG / Horror"></label>
+                  <label>Revenue / Potential<input id="sc-app-rev" value="Games making $500+/mo OR high-retention games that just need better monetization/ads"></label>
+                </div>
+
+                <textarea id="sc-out" class="script-out" rows="12" aria-label="Rendered message script"></textarea>
+                <div class="row-btns">
+                  <button type="button" class="btn btn-red btn-sm" id="sc-copy-2">COPY MESSAGE</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="sc-reset-text">RESET TO TEMPLATE</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 3: Takeover Score & DevEx Calculators -->
+        <div class="tools-panel" id="tool-panel-calculators" data-tool-panel="calculators" hidden>
+          <div class="grid-2">
+            <!-- Efficiency & Takeover Score Calculator -->
+            <div class="box form" id="tool-calc-box" data-tool-card data-keywords="efficiency takeover score calculator ccu visits likes stale update growth solo dev group">
+              <div class="box-head"><b>Efficiency &amp; Takeover Score Calculator</b><span class="hint">Live RUSHED formula</span></div>
+              <div class="form-grid">
+                <label>Current CCU<input id="tc-ccu" type="number" min="0" value="450"></label>
+                <label>Total Visits<input id="tc-visits" type="number" min="1" value="150000"></label>
+                <label>Like Ratio (%)<input id="tc-likes" type="number" min="0" max="100" value="90"></label>
+                <label>Days Since Last Update<input id="tc-stale" type="number" min="0" value="65"></label>
+                <label>7-Day CCU Growth (%)<input id="tc-growth" type="number" value="12"></label>
+                <label>Creator Type<select id="tc-creator"><option value="User">Solo Developer</option><option value="Group">Group</option></select></label>
+              </div>
+              <div class="tool-result">
+                <div class="tool-out"><span>Takeover Score</span><b id="tc-score">—</b><small>out of 100</small></div>
+                <div class="tool-out"><span>Efficiency Factor</span><b id="tc-eff">—</b><small id="tc-verdict">—</small></div>
+                <div class="tool-out"><span>Acquirable Size</span><b id="tc-size">—</b><small>50–5,000 sweet spot</small></div>
+              </div>
+              <ul class="why" id="tc-why"></ul>
+            </div>
+
+            <!-- DevEx & Revenue Estimator -->
+            <div class="box form" id="tool-devex-box" data-tool-card data-keywords="devex revenue estimator robux usd marketplace cut annual run rate">
+              <div class="box-head"><b>DevEx &amp; Revenue Estimator</b><span class="hint">30% Roblox fee + $0.0035/R$ DevEx</span></div>
+              <div class="form-grid">
+                <label>Est. Monthly Gross Robux<input id="td-robux" type="number" min="0" value="1000000"></label>
+                <label>Roblox Marketplace Cut (%)<input id="td-cut" type="number" min="0" max="90" value="30"></label>
+              </div>
+              <div class="tool-result">
+                <div class="tool-out"><span>Net Monthly Robux</span><b id="td-net">—</b><small>after Roblox fee</small></div>
+                <div class="tool-out"><span>Monthly DevEx USD</span><b id="td-usd">—</b><small>at $0.0035 / R$</small></div>
+                <div class="tool-out"><span>Annual Run-Rate</span><b id="td-yr">—</b><small>12-month DevEx</small></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 4: Quick Roblox Lookup & Creator Exchange -->
+        <div class="tools-panel" id="tool-panel-lookup" data-tool-panel="lookup" hidden>
+          <div class="grid-2">
+            <!-- Quick Roblox Lookup -->
+            <form class="box form" id="tool-lookup-form" novalidate data-tool-card data-keywords="quick roblox lookup place id url live stats dupe check efficiency">
+              <div class="box-head"><b>Quick Roblox Game Lookup</b><span class="hint">Instant live stats &amp; dupe check</span></div>
+              <p class="muted small">Paste any Roblox game URL or Place ID to pull live CCU, visits, likes, Efficiency Factor, creator info, and check whether it's already on the dashboard.</p>
+              <div class="inline">
+                <label>Roblox Link or Place ID<input id="tl-input" placeholder="https://www.roblox.com/games/…" required></label>
+                <button class="btn btn-red" type="submit">LOOK UP ↗</button>
+              </div>
+              <p class="note" id="tl-note" role="status"></p>
+              <div id="tl-result" hidden></div>
+            </form>
+
+            <!-- Creator Exchange Quick Research -->
+            <form class="box form" id="tool-cx-form" novalidate data-tool-card data-keywords="creator exchange cx analytics revenue thumbnails explorer research">
+              <div class="box-head"><b>Creator Exchange Quick Research</b><span class="hint">Analytics, revenue &amp; thumbnails</span></div>
+              <p class="muted small">Jump straight into <b>creatorexchange.io</b> to check estimated revenue, player trends, or thumbnails for any Roblox game. Every game card on the dashboard also has a 1-click <code>CX ↗</code> link.</p>
+              <div class="inline">
+                <label>Search a game on Creator Exchange<input id="tcx-q" placeholder="e.g. Brookhaven, Pet Simulator, Obby…" required></label>
+                <button class="btn btn-discord" type="submit">SEARCH CX ↗</button>
+              </div>
+              <div class="row-btns">
+                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/search" target="_blank" rel="noopener noreferrer">BROWSE ANALYTICS ↗</a>
+                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/thumbnails" target="_blank" rel="noopener noreferrer">THUMBNAIL EXPLORER ↗</a>
+                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/" target="_blank" rel="noopener noreferrer">OPEN CREATOR EXCHANGE ↗</a>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Panel 5: RUSHED Discord Bot Commands -->
+        <div class="tools-panel" id="tool-panel-commands" data-tool-panel="commands" hidden>
+          <div class="box" id="tool-cmds-box" data-tool-card data-keywords="discord bot commands /game /group /groupgames /socials /track /tracked /untrack /sync /link /dashboard">
             <div class="box-head"><b>RUSHED Discord Bot Commands</b><span class="hint">Run these in the RUSHED Discord server</span></div>
             <div class="cmd-list" id="tool-cmds"></div>
           </div>
