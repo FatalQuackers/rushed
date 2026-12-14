@@ -97,8 +97,148 @@
   }
 })();
 
-// "updated 5 min ago" on the studio totals strip
-document.querySelectorAll('time[data-updated]').forEach(t => {
-  const mins = Math.max(0, Math.round((Date.now() - new Date(t.getAttribute('datetime'))) / 60000));
-  t.textContent = mins < 1 ? 'updated just now' : mins < 60 ? `updated ${mins} min ago` : mins < 1440 ? `updated ${Math.round(mins / 60)} h ago` : `updated ${new Date(t.getAttribute('datetime')).toLocaleDateString()}`;
-});
+// Live Roblox API polling (every 15 seconds) + relative timestamp on studio totals.
+(() => {
+  const POLL_MS = 15_000;
+  const fmt = n => {
+    const v = Number(n) || 0, a = Math.abs(v);
+    if (a >= 1e9) return (v / 1e9).toFixed(1) + 'B';
+    if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+    if (a >= 1e3) return (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'K';
+    return String(Math.round(v));
+  };
+
+  const paintUpdatedTimes = () => {
+    document.querySelectorAll('time[data-updated]').forEach(t => {
+      const dt = new Date(t.getAttribute('datetime'));
+      if (Number.isNaN(dt.getTime())) return;
+      const secs = Math.max(0, Math.round((Date.now() - dt.getTime()) / 1000));
+      if (secs < 5) t.textContent = 'updated just now';
+      else if (secs < 60) t.textContent = `updated ${secs}s ago`;
+      else if (secs < 3600) t.textContent = `updated ${Math.round(secs / 60)} min ago`;
+      else if (secs < 86400) t.textContent = `updated ${Math.round(secs / 3600)} h ago`;
+      else t.textContent = `updated ${dt.toLocaleDateString()}`;
+    });
+  };
+  paintUpdatedTimes();
+
+  const dataEl = document.getElementById('rushed-live-data');
+  if (!dataEl) return;
+
+  let config;
+  try { config = JSON.parse(dataEl.textContent || '{}'); } catch (e) { return; }
+
+  const branches = new Map((config.branches || []).map(b => [String(b.id), { ...b }]));
+  const games = new Map((config.games || []).map(g => [String(g.universeId), { ...g }]));
+  const universeIds = [...games.keys()];
+  const branchIds = [...branches.keys()];
+
+  const fetchJson = async url => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 10_000) : 0;
+    try {
+      const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined });
+      if (!res.ok) throw new Error(String(res.status));
+      return await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  const paintDom = () => {
+    let totalPlaying = 0, totalVisits = 0, totalMembers = 0;
+    games.forEach(g => {
+      totalPlaying += Number(g.playing) || 0;
+      totalVisits += Number(g.visits) || 0;
+    });
+    branches.forEach(b => {
+      totalMembers += Number(b.members) || 0;
+    });
+
+    document.querySelectorAll('[data-sstat="playing"]').forEach(el => {
+      el.innerHTML = `<i class="live-dot" aria-hidden="true"></i>${totalPlaying.toLocaleString('en-US')}`;
+    });
+    document.querySelectorAll('[data-sstat="visits"]').forEach(el => {
+      el.textContent = fmt(totalVisits);
+    });
+    document.querySelectorAll('[data-sstat="members"]').forEach(el => {
+      el.textContent = totalMembers.toLocaleString('en-US');
+    });
+
+    document.querySelectorAll('[data-hero-groups-summary]').forEach(el => {
+      el.textContent = `${branches.size} groups · ${totalMembers.toLocaleString('en-US')} members`;
+    });
+
+    branches.forEach((b, id) => {
+      document.querySelectorAll(`.branch-card[data-branch-id="${id}"] [data-branch-members]`).forEach(el => {
+        if (b.members != null) el.textContent = Number(b.members).toLocaleString('en-US');
+      });
+      document.querySelectorAll(`.hero-branch-row[data-branch-id="${id}"] [data-branch-summary]`).forEach(el => {
+        const count = Number(b.gamesCount) || 0;
+        const mText = b.members != null ? `${Number(b.members).toLocaleString('en-US')} members` : 'Roblox group';
+        el.textContent = `${mText} · ${count} public ${count === 1 ? 'game' : 'games'}`;
+      });
+    });
+
+    games.forEach((g, uid) => {
+      document.querySelectorAll(`.bgame-card[data-universe-id="${uid}"]`).forEach(card => {
+        const pEl = card.querySelector('[data-game-playing]');
+        const vEl = card.querySelector('[data-game-visits]');
+        const nEl = card.querySelector('[data-game-name]');
+        if (pEl) pEl.textContent = fmt(g.playing);
+        if (vEl) vEl.textContent = fmt(g.visits);
+        if (nEl && g.name) nEl.textContent = g.name;
+      });
+    });
+  };
+
+  let inFlight = false;
+  const refreshLive = async () => {
+    if (inFlight || document.hidden) return;
+    inFlight = true;
+    let updatedAny = false;
+    try {
+      if (universeIds.length) {
+        try {
+          const det = await fetchJson(`https://games.roproxy.com/v1/games?universeIds=${encodeURIComponent(universeIds.join(','))}`);
+          for (const d of (det.data || [])) {
+            const uid = String(d.id);
+            const cur = games.get(uid);
+            if (!cur) continue;
+            cur.playing = Number(d.playing) || 0;
+            cur.visits = Number(d.visits) || 0;
+            if (d.name) cur.name = d.name;
+            updatedAny = true;
+          }
+        } catch (e) {}
+      }
+
+      for (const id of branchIds) {
+        try {
+          const g = await fetchJson(`https://groups.roproxy.com/v1/groups/${encodeURIComponent(id)}`);
+          const cur = branches.get(id);
+          if (cur && typeof g?.memberCount === 'number') {
+            cur.members = g.memberCount;
+            updatedAny = true;
+          }
+        } catch (e) {}
+      }
+
+      if (updatedAny) {
+        const nowIso = new Date().toISOString();
+        document.querySelectorAll('time[data-updated]').forEach(t => t.setAttribute('datetime', nowIso));
+        paintDom();
+        paintUpdatedTimes();
+      }
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  refreshLive();
+  setInterval(refreshLive, POLL_MS);
+  setInterval(paintUpdatedTimes, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshLive();
+  });
+})();

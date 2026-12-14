@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '43'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '44'; // bump to make browsers fetch fresh CSS/JS
 
 const FOUNDERS = [
   { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
@@ -49,8 +49,14 @@ const BRANCH_CONFIG = [
 ];
 
 // Games published outside the branch groups (e.g. a partner's group) that should still be listed.
-// (Throw Trident For Animals now comes in through the Mine Ccu group above.)
-const EXTRA_GAMES = [];
+const EXTRA_GAMES = [
+  {
+    universeId: '10615385321',
+    name: '+1 Ninja Monkey Escape [W2🧑‍💻]',
+    label: 'RUSHED',
+    url: 'https://www.roblox.com/games/94808001424784/1-Ninja-Monkey-Escape',
+  },
+];
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => {
@@ -145,7 +151,7 @@ async function loadExtraGames() {
       else throw new Error('no data');
     } catch (err) {
       console.warn(`[build] Could not fetch extra game ${x.universeId}:`, err.message);
-      out.push({ universeId: x.universeId, name: x.name || 'Throw Trident For Animals', genre: 'Roblox', playing: 0, visits: 0, likePct: null,
+      out.push({ universeId: x.universeId, name: x.name || 'Untitled', genre: 'Roblox', playing: 0, visits: 0, likePct: null,
         thumbUrl: null, iconUrl: null, url: x.url, branchName: x.label, branchUrl: x.url });
     }
   }
@@ -204,7 +210,7 @@ ${founders.map(f => `  <article class="founder-card">
 }
 
 function renderGameCard(g) {
-  return `<article class="bgame-card">
+  return `<article class="bgame-card" data-universe-id="${esc(g.universeId)}">
   <a class="bgame-thumb" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">
     ${g.thumbUrl ? `<img src="${esc(g.thumbUrl)}" alt="${esc(g.name)}" loading="lazy">` : `<div class="bgame-placeholder">${esc(g.name)}</div>`}
   </a>
@@ -213,10 +219,10 @@ function renderGameCard(g) {
       <span class="bgame-branch">${esc(g.branchName)}</span>
       <span class="bgame-genre">${esc(g.genre)}</span>
     </div>
-    <h3><a href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">${esc(g.name)}</a></h3>
+    <h3><a data-game-name href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">${esc(g.name)}</a></h3>
     <div class="bgame-stats">
-      <span><b>${fmt(g.playing)}</b> Playing</span>
-      <span><b>${fmt(g.visits)}</b> Visits</span>
+      <span><b data-game-playing>${fmt(g.playing)}</b> Playing</span>
+      <span><b data-game-visits>${fmt(g.visits)}</b> Visits</span>
       ${g.likePct != null ? `<span><b>${g.likePct}%</b> Likes</span>` : ''}
     </div>
     <a class="btn-outline" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">Play on Roblox ↗</a>
@@ -226,7 +232,7 @@ function renderGameCard(g) {
 
 function renderBranchesHtml(branches) {
   return `<div class="branches-stack">
-${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}">
+${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}" data-branch-id="${esc(b.id)}">
     <div class="branch-head">
       <div class="branch-id">
         ${b.iconUrl ? `<img class="branch-icon" src="${esc(b.iconUrl)}" alt="${esc(b.name)} logo" loading="lazy">` : `<div class="branch-icon branch-icon-fallback">${esc(b.name.charAt(0))}</div>`}
@@ -238,7 +244,7 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}">
       </div>
       <div class="branch-side">
         <div class="branch-metrics">
-          <span><b>${b.members != null ? b.members.toLocaleString() : '—'}</b> Members</span>
+          <span><b data-branch-members>${b.members != null ? b.members.toLocaleString() : '—'}</b> Members</span>
           <span><b>${b.games.length}</b> Public ${b.games.length === 1 ? 'Game' : 'Games'}</span>
           <span><b>@${esc(b.owner)}</b> Lead</span>
         </div>
@@ -257,13 +263,14 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}">
 
 function renderHeroBranchesHtml(branches) {
   const totalMembers = branches.reduce((s, b) => s + (b.members || 0), 0);
-  const allGames = [...branches.flatMap(b => b.games), ...extraGames];
+  const seen = new Set();
+  const allGames = [...branches.flatMap(b => b.games), ...extraGames].filter(g => !seen.has(g.universeId) && seen.add(g.universeId));
   return `<div class="hero-panel">
-  <div class="hero-panel-head"><span>Studio Branches</span><span>${branches.length} groups · ${totalMembers.toLocaleString()} members</span></div>
+  <div class="hero-panel-head"><span>Studio Branches</span><span data-hero-groups-summary>${branches.length} groups · ${totalMembers.toLocaleString()} members</span></div>
   <div class="hero-branch-list">
-${branches.map(b => `    <a class="hero-branch-row" href="branches/#branch-${esc(b.id)}">
+${branches.map(b => `    <a class="hero-branch-row" href="branches/#branch-${esc(b.id)}" data-branch-id="${esc(b.id)}">
       ${b.iconUrl ? `<img src="${esc(b.iconUrl)}" alt="${esc(b.name)}">` : `<span class="hb-init">${esc(b.name.charAt(0))}</span>`}
-      <div><b>${esc(b.name)}</b><small>${b.members != null ? `${b.members.toLocaleString()} members` : 'Roblox group'} · ${b.games.length} public ${b.games.length === 1 ? 'game' : 'games'}</small></div>
+      <div><b>${esc(b.name)}</b><small data-branch-summary>${b.members != null ? `${b.members.toLocaleString()} members` : 'Roblox group'} · ${b.games.length} public ${b.games.length === 1 ? 'game' : 'games'}</small></div>
       <span>↗</span>
     </a>`).join('\n')}
   </div>
@@ -282,15 +289,20 @@ function renderStudioStatsHtml(branches) {
   const playing = games.reduce((t, g) => t + (g.playing || 0), 0);
   const members = branches.reduce((t, b) => t + (b.members || 0), 0);
   const builtAt = new Date().toISOString();
-  const stat = (value, label, extra = '') => `<div class="sstat${extra}"><b>${value}</b><span>${label}</span></div>`;
+  const livePayload = JSON.stringify({
+    branches: branches.map(b => ({ id: b.id, members: b.members, gamesCount: b.games.length })),
+    games: games.map(g => ({ universeId: g.universeId, playing: g.playing, visits: g.visits })),
+  }).replace(/</g, '\\u003c');
+  const stat = (key, value, label, extra = '') => `<div class="sstat${extra}"><b data-sstat="${key}">${value}</b><span>${label}</span></div>`;
   return `<div class="studio-stats" role="group" aria-label="RUSHED totals across all groups">
-  ${stat(`<i class="live-dot" aria-hidden="true"></i>${playing.toLocaleString('en-US')}`, 'Playing now', ' sstat-live')}
-  ${stat(fmt(visits), 'Total visits')}
-  ${stat(members.toLocaleString('en-US'), 'Group members')}
-  ${stat(games.length, `Public ${games.length === 1 ? 'game' : 'games'}`)}
-  ${stat(branches.length, `Roblox ${branches.length === 1 ? 'group' : 'groups'}`)}
-  <p class="sstat-note">Live from Roblox · <time data-updated datetime="${builtAt}">updated ${builtAt.slice(0, 16).replace('T', ' ')} UTC</time></p>
-</div>`;
+  ${stat('playing', `<i class="live-dot" aria-hidden="true"></i>${playing.toLocaleString('en-US')}`, 'Playing now', ' sstat-live')}
+  ${stat('visits', fmt(visits), 'Total visits')}
+  ${stat('members', members.toLocaleString('en-US'), 'Group members')}
+  ${stat('games', games.length, `Public ${games.length === 1 ? 'game' : 'games'}`)}
+  ${stat('groups', branches.length, `Roblox ${branches.length === 1 ? 'group' : 'groups'}`)}
+  <p class="sstat-note">Live from Roblox · updates every 15s · <time data-updated datetime="${builtAt}">updated ${builtAt.slice(0, 16).replace('T', ' ')} UTC</time></p>
+</div>
+<script type="application/json" id="rushed-live-data">${livePayload}</script>`;
 }
 
 function renderAllGamesHtml(branches) {
