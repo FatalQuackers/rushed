@@ -111,7 +111,7 @@
     let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
     let trainingProg = [], trials = [];
-    let dTickets = [], dForms = [], dFormSubs = [], dBotMsgs = [], ticketsSchemaErr = null, botMsgSchemaErr = null;
+    let dTickets = [], dForms = [], dFormSubs = [], dBotMsgs = [], siteGames = [], ticketsSchemaErr = null, botMsgSchemaErr = null, siteGamesSchemaErr = null;
     let loadedAt = 0, pendingPollTimer = null;
     const ROLES = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout', learning: 'Learning' };
     const OWNER = ['founder', 'co_founder'];
@@ -384,7 +384,7 @@
       }
     };
     async function loadAll() {
-      const [p, g, s, w, a, r, st, tp, tr, bs, dt, df, dfs, bm] = await Promise.all([
+      const [p, g, s, w, a, r, st, tp, tr, bs, dt, df, dfs, bm, sg] = await Promise.all([
         sb.from('profiles').select(PROFILE_COLS).order('created_at'),
         fetchAll(() => sb.from('games').select('*').order('created_at', { ascending: false })),
         sb.rpc('game_growth'),
@@ -399,6 +399,7 @@
         sb.from('discord_forms').select('*').order('id'),
         sb.from('discord_form_submissions').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('discord_bot_messages').select('*').order('created_at', { ascending: false }).limit(40),
+        sb.from('site_games').select('*').order('created_at', { ascending: false }).limit(200),
       ]);
       const err = [p, g, s, w, a].find(x => x.error);
       if (err) { toast(friendly(err.error), true); return; }
@@ -418,8 +419,10 @@
       dForms = df.error ? [] : df.data;
       dFormSubs = dfs.error ? [] : dfs.data;
       dBotMsgs = bm.error ? [] : bm.data;
+      siteGames = sg.error ? [] : sg.data;
       ticketsSchemaErr = dt.error || df.error ? (dt.error || df.error).message : null;
       botMsgSchemaErr = bm.error ? bm.error.message : null;
+      siteGamesSchemaErr = sg.error ? sg.error.message : null;
       me = member(me.id) || me;
       if (isOwner()) { const { data } = await sb.rpc('member_emails'); emails = new Map((data || []).map(x => [x.id, x.email])); }
       loadedAt = Date.now();
@@ -441,7 +444,7 @@
     /* ---------- navigation ---------- */
     const views = $$('.view').map(v => v.id.replace('view-', ''));
     const allowed = v => views.includes(v)
-      && !(v === 'messenger' && !isFounder())
+      && !((v === 'messenger' || v === 'site-games') && !isFounder())
       && !(v === 'settings' && !isOwner())
       && !((v === 'activity' || v === 'tickets') && !isStaff())
       && !(['submit', 'submissions', 'outreach'].includes(v) && !isScout());
@@ -482,7 +485,7 @@
       const openTicketsCount = dTickets.filter(t => t.status === 'open').length + dFormSubs.filter(s => s.status === 'pending').length;
       const bTkt = $('#badge-tickets');
       if (bTkt) { bTkt.textContent = openTicketsCount; bTkt.hidden = !(isStaff() && openTicketsCount); }
-      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderActivity(); renderAccount();
+      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderSiteGames(); renderActivity(); renderAccount();
       if (isOwner()) renderSettings();
     }
 
@@ -2022,6 +2025,143 @@
         el('div', { class: 'row-btns' },
           el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => run(sb.from('discord_bot_messages').delete().eq('id', m.id), 'Removed from log.') }, 'DELETE LOG')))));
       $('#bm-empty').hidden = dBotMsgs.length > 0;
+    }
+
+    /* ---------- Website Games (Founder-only public site publisher) ---------- */
+    let sgBound = false;
+    const SITE_GAMES_SQL = `create table if not exists public.site_games (
+  id          bigint generated always as identity primary key,
+  universe_id bigint not null unique,
+  place_id    bigint not null,
+  name        text not null,
+  label       text not null default 'RUSHED',
+  url         text not null,
+  genre       text,
+  thumb_url   text,
+  added_by    uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+create index if not exists site_games_created_idx on public.site_games (created_at desc);
+alter table public.site_games enable row level security;
+drop policy if exists "anyone reads site games" on public.site_games;
+drop policy if exists "founders manage site games" on public.site_games;
+create policy "anyone reads site games" on public.site_games for select to anon, authenticated using (true);
+create policy "founders manage site games" on public.site_games for all to authenticated using (public.is_founder()) with check (public.is_founder());
+revoke all on public.site_games from anon, authenticated;
+grant select on public.site_games to anon, authenticated;
+grant insert, update, delete on public.site_games to authenticated;`;
+
+    async function fetchRobloxGameForSite(pid) {
+      const uRes = await fetch(`https://apis.roproxy.com/universes/v1/places/${encodeURIComponent(pid)}/universe`, { headers: { Accept: 'application/json' } });
+      if (!uRes.ok) throw new Error('Could not find that Roblox place ID.');
+      const uJson = await uRes.json();
+      const uid = uJson && uJson.universeId ? String(uJson.universeId) : null;
+      if (!uid) throw new Error('That Roblox link did not return a valid Universe ID.');
+
+      const [detRes, thRes, icRes] = await Promise.all([
+        fetch(`https://games.roproxy.com/v1/games?universeIds=${encodeURIComponent(uid)}`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
+        fetch(`https://thumbnails.roproxy.com/v1/games/multiget/thumbnails?universeIds=${encodeURIComponent(uid)}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
+        fetch(`https://thumbnails.roproxy.com/v1/games/icons?universeIds=${encodeURIComponent(uid)}&size=256x256&format=Png&isCircular=false`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
+      ]);
+      const d = (detRes.data || [])[0];
+      if (!d) throw new Error('Could not load game details from Roblox.');
+      const rootPid = String(d.rootPlaceId || pid);
+      const thumbUrl = thRes?.data?.[0]?.thumbnails?.[0]?.imageUrl || icRes?.data?.[0]?.imageUrl || null;
+      return {
+        universe_id: Number(uid),
+        place_id: Number(rootPid),
+        name: d.name || 'Untitled',
+        genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
+        thumb_url: thumbUrl,
+        url: `https://www.roblox.com/games/${rootPid}`,
+      };
+    }
+
+    function bindSiteGames() {
+      if (sgBound) return;
+      sgBound = true;
+      const form = $('#sg-form');
+      if (!form) return;
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        if (!isFounder()) return;
+        const note = $('#sg-note');
+        const pid = placeId(form.link.value);
+        if (!pid) return say(note, 'Paste a valid Roblox game link (roblox.com/games/…) or numeric Place ID.', true);
+        const label = (form.label.value || '').trim() || 'RUSHED';
+
+        busy($('button[type=submit]', form), async () => {
+          try {
+            say(note, 'Looking up game on Roblox…');
+            const info = await fetchRobloxGameForSite(pid);
+            const row = { ...info, label };
+            const ok = await run(
+              sb.from('site_games').upsert(row, { onConflict: 'universe_id' }),
+              `Published "${info.name}" to the website!`
+            );
+            if (ok) {
+              form.link.value = '';
+              say(note, `Published "${info.name}"! It goes live on the RUSHED website within 15 seconds.`);
+            }
+          } catch (err) {
+            say(note, err?.message || 'Could not add that game. Check the link and try again.', true);
+          }
+        });
+      });
+    }
+
+    function renderSiteGames() {
+      if (!isFounder()) return;
+      bindSiteGames();
+      const list = $('#sg-list');
+      const empty = $('#sg-empty');
+      const count = $('#sg-count');
+      if (!list) return;
+
+      if (siteGamesSchemaErr) {
+        if (count) count.textContent = 'Setup required';
+        list.replaceChildren(
+          el('div', { class: 'sub pending' },
+            el('p', { class: 'note err' }, `The site_games table isn't created in Supabase yet (${siteGamesSchemaErr}). Run the SQL below once in Supabase → SQL Editor (it is also in supabase/setup.sql).`),
+            el('div', { class: 'row-btns' },
+              el('button', {
+                type: 'button',
+                class: 'btn btn-discord btn-sm',
+                onclick: async ev => {
+                  try {
+                    await navigator.clipboard.writeText(SITE_GAMES_SQL);
+                    ev.currentTarget.textContent = 'SQL COPIED ✓';
+                    setTimeout(() => { ev.currentTarget.textContent = 'COPY SETUP SQL'; }, 2000);
+                  } catch { toast('Copy failed — run supabase/setup.sql from the repo.', true); }
+                }
+              }, 'COPY SETUP SQL')))
+        );
+        empty.hidden = true;
+        return;
+      }
+
+      if (count) count.textContent = `${siteGames.length} ${siteGames.length === 1 ? 'game' : 'games'}`;
+      list.replaceChildren(...siteGames.map(g => {
+        const href = /^https:\/\//i.test(g.url || '') ? g.url : `https://www.roblox.com/games/${g.place_id}`;
+        return el('article', { class: 'sub approved' },
+          el('div', { class: 'sub-top' },
+            pill('approved', g.label || 'RUSHED'),
+            el('span', {}, `${g.genre || 'Roblox'} · ${ago(g.created_at)}`)),
+          g.thumb_url && /^https:\/\//i.test(g.thumb_url)
+            ? el('img', { src: g.thumb_url, alt: g.name, loading: 'lazy', style: 'width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;margin:8px 0' })
+            : '',
+          el('h3', {}, g.name),
+          el('p', { class: 'hint' }, `Place #${g.place_id} · Universe #${g.universe_id}`),
+          el('div', { class: 'row-btns' },
+            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON ROBLOX ↗'),
+            el('button', {
+              type: 'button',
+              class: 'btn btn-ghost btn-sm',
+              onclick: () => run(sb.from('site_games').delete().eq('id', g.id), `Removed "${g.name}" from website.`)
+            }, 'REMOVE FROM WEBSITE'))
+        );
+      }));
+      empty.hidden = siteGames.length > 0;
     }
 
     /* ---------- account ---------- */

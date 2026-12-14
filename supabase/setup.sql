@@ -1251,10 +1251,37 @@ create policy "founders manage bot msgs" on public.discord_bot_messages
 revoke all on public.discord_bot_messages from anon, authenticated;
 grant select, insert, delete on public.discord_bot_messages to authenticated;
 
+-- ---------- Founder-only Website Games (public read, founder write) ------
+create table if not exists public.site_games (
+  id          bigint generated always as identity primary key,
+  universe_id bigint not null unique,
+  place_id    bigint not null,
+  name        text not null,
+  label       text not null default 'RUSHED',
+  url         text not null,
+  genre       text,
+  thumb_url   text,
+  added_by    uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+create index if not exists site_games_created_idx on public.site_games (created_at desc);
+
+alter table public.site_games enable row level security;
+drop policy if exists "anyone reads site games" on public.site_games;
+drop policy if exists "founders manage site games" on public.site_games;
+create policy "anyone reads site games" on public.site_games
+  for select to anon, authenticated using (true);
+create policy "founders manage site games" on public.site_games
+  for all to authenticated using (public.is_founder()) with check (public.is_founder());
+
+revoke all on public.site_games from anon, authenticated;
+grant select on public.site_games to anon, authenticated;
+grant insert, update, delete on public.site_games to authenticated;
+
 do $$
 declare tbl text;
 begin
-  foreach tbl in array array['profiles','discord_ticket_actions','discord_forms','discord_form_submissions','discord_bot_messages'] loop
+  foreach tbl in array array['profiles','discord_ticket_actions','discord_forms','discord_form_submissions','discord_bot_messages','site_games'] loop
     if not exists (
       select 1 from pg_publication_tables
        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = tbl

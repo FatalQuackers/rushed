@@ -97,7 +97,7 @@
   }
 })();
 
-// Live Roblox API polling (every 15 seconds) + relative timestamp on studio totals.
+// Live Roblox API + Founder site_games polling (every 15 seconds) + relative timestamp.
 (() => {
   const POLL_MS = 15_000;
   const fmt = n => {
@@ -107,6 +107,7 @@
     if (a >= 1e3) return (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'K';
     return String(Math.round(v));
   };
+  const safeHttps = u => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : '#');
 
   const paintUpdatedTimes = () => {
     document.querySelectorAll('time[data-updated]').forEach(t => {
@@ -130,18 +131,163 @@
 
   const branches = new Map((config.branches || []).map(b => [String(b.id), { ...b }]));
   const games = new Map((config.games || []).map(g => [String(g.universeId), { ...g }]));
-  const universeIds = [...games.keys()];
+  const baseGameIds = new Set((config.games || []).filter(g => g.base !== false).map(g => String(g.universeId)));
   const branchIds = [...branches.keys()];
 
-  const fetchJson = async url => {
+  const fetchJson = async (url, headers = {}) => {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 10_000) : 0;
     try {
-      const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined });
+      const res = await fetch(url, { headers: { Accept: 'application/json', ...headers }, signal: ctrl ? ctrl.signal : undefined });
       if (!res.ok) throw new Error(String(res.status));
       return await res.json();
     } finally {
       if (timer) clearTimeout(timer);
+    }
+  };
+
+  const buildGameCard = g => {
+    const url = safeHttps(g.url || (g.placeId ? `https://www.roblox.com/games/${g.placeId}` : '#'));
+    const card = document.createElement('article');
+    card.className = 'bgame-card';
+    card.dataset.universeId = String(g.universeId);
+    card.dataset.siteGame = '1';
+
+    const thumbLink = document.createElement('a');
+    thumbLink.className = 'bgame-thumb';
+    thumbLink.href = url;
+    thumbLink.target = '_blank';
+    thumbLink.rel = 'noopener noreferrer';
+    if (g.thumbUrl && /^https:\/\//i.test(g.thumbUrl)) {
+      const img = document.createElement('img');
+      img.src = g.thumbUrl;
+      img.alt = g.name || 'Roblox Game';
+      img.loading = 'lazy';
+      thumbLink.appendChild(img);
+    } else {
+      const ph = document.createElement('div');
+      ph.className = 'bgame-placeholder';
+      ph.textContent = g.name || 'Roblox Game';
+      thumbLink.appendChild(ph);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'bgame-body';
+
+    const top = document.createElement('div');
+    top.className = 'bgame-top';
+    const bSpan = document.createElement('span');
+    bSpan.className = 'bgame-branch';
+    bSpan.textContent = g.label || 'RUSHED';
+    const gSpan = document.createElement('span');
+    gSpan.className = 'bgame-genre';
+    gSpan.dataset.gameGenre = '';
+    gSpan.textContent = g.genre || 'Roblox';
+    top.append(bSpan, gSpan);
+
+    const h3 = document.createElement('h3');
+    const titleA = document.createElement('a');
+    titleA.dataset.gameName = '';
+    titleA.href = url;
+    titleA.target = '_blank';
+    titleA.rel = 'noopener noreferrer';
+    titleA.textContent = g.name || 'Untitled';
+    h3.appendChild(titleA);
+
+    const stats = document.createElement('div');
+    stats.className = 'bgame-stats';
+    const pSpan = document.createElement('span');
+    const pB = document.createElement('b');
+    pB.dataset.gamePlaying = '';
+    pB.textContent = fmt(g.playing);
+    pSpan.append(pB, ' Playing');
+
+    const vSpan = document.createElement('span');
+    const vB = document.createElement('b');
+    vB.dataset.gameVisits = '';
+    vB.textContent = fmt(g.visits);
+    vSpan.append(vB, ' Visits');
+    stats.append(pSpan, vSpan);
+
+    const playA = document.createElement('a');
+    playA.className = 'btn-outline';
+    playA.href = url;
+    playA.target = '_blank';
+    playA.rel = 'noopener noreferrer';
+    playA.textContent = 'Play on Roblox ↗';
+
+    body.append(top, h3, stats, playA);
+    card.append(thumbLink, body);
+    return card;
+  };
+
+  const syncSiteGamesFromSupabase = async () => {
+    if (!config.supabaseUrl || !config.supabaseAnonKey) return false;
+    try {
+      const base = config.supabaseUrl.replace(/\/$/, '');
+      const rows = await fetchJson(
+        `${base}/rest/v1/site_games?select=universe_id,place_id,name,label,url,genre,thumb_url&order=created_at.desc`,
+        { apikey: config.supabaseAnonKey, Authorization: `Bearer ${config.supabaseAnonKey}` }
+      );
+      if (!Array.isArray(rows)) return false;
+
+      const remoteIds = new Set();
+      const addedUids = [];
+      for (const r of rows) {
+        const uid = String(r.universe_id);
+        if (!uid) continue;
+        remoteIds.add(uid);
+        if (!games.has(uid)) {
+          const entry = {
+            universeId: uid,
+            placeId: String(r.place_id || ''),
+            name: r.name || 'Untitled',
+            label: r.label || 'RUSHED',
+            url: r.url || (r.place_id ? `https://www.roblox.com/games/${r.place_id}` : '#'),
+            genre: r.genre || 'Roblox',
+            thumbUrl: r.thumb_url || null,
+            playing: 0,
+            visits: 0,
+            base: false,
+          };
+          games.set(uid, entry);
+          addedUids.push(uid);
+        }
+      }
+
+      // Remove any dynamically added site_games that a founder deleted from Supabase.
+      for (const [uid] of [...games.entries()]) {
+        if (!baseGameIds.has(uid) && !remoteIds.has(uid)) {
+          games.delete(uid);
+          document.querySelectorAll(`.bgame-card[data-universe-id="${uid}"][data-site-game="1"]`).forEach(el => el.remove());
+        }
+      }
+
+      // Fetch thumbnails if any newly added game is missing one.
+      const needThumb = addedUids.filter(uid => !games.get(uid)?.thumbUrl);
+      if (needThumb.length) {
+        try {
+          const th = await fetchJson(`https://thumbnails.roproxy.com/v1/games/multiget/thumbnails?universeIds=${encodeURIComponent(needThumb.join(','))}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`);
+          for (const item of (th.data || [])) {
+            const g = games.get(String(item.universeId));
+            const imgUrl = item.thumbnails?.[0]?.imageUrl;
+            if (g && imgUrl) g.thumbUrl = imgUrl;
+          }
+        } catch (e) {}
+      }
+
+      // Insert cards for newly discovered site_games into every main games grid on this page.
+      if (addedUids.length) {
+        document.querySelectorAll('.bgame-grid[data-all-games="1"]').forEach(grid => {
+          for (const uid of addedUids) {
+            if (grid.querySelector(`.bgame-card[data-universe-id="${uid}"]`)) continue;
+            grid.prepend(buildGameCard(games.get(uid)));
+          }
+        });
+      }
+      return true;
+    } catch (e) {
+      return false;
     }
   };
 
@@ -164,9 +310,18 @@
     document.querySelectorAll('[data-sstat="members"]').forEach(el => {
       el.textContent = totalMembers.toLocaleString('en-US');
     });
+    document.querySelectorAll('[data-sstat="games"]').forEach(el => {
+      el.textContent = String(games.size);
+    });
+    document.querySelectorAll('[data-sstat-label="games"]').forEach(el => {
+      el.textContent = `Public ${games.size === 1 ? 'game' : 'games'}`;
+    });
 
     document.querySelectorAll('[data-hero-groups-summary]').forEach(el => {
       el.textContent = `${branches.size} groups · ${totalMembers.toLocaleString('en-US')} members`;
+    });
+    document.querySelectorAll('[data-hero-games-summary]').forEach(el => {
+      el.textContent = `${games.size} public ${games.size === 1 ? 'game' : 'games'} live across branches`;
     });
 
     branches.forEach((b, id) => {
@@ -185,9 +340,11 @@
         const pEl = card.querySelector('[data-game-playing]');
         const vEl = card.querySelector('[data-game-visits]');
         const nEl = card.querySelector('[data-game-name]');
+        const gEl = card.querySelector('[data-game-genre]');
         if (pEl) pEl.textContent = fmt(g.playing);
         if (vEl) vEl.textContent = fmt(g.visits);
         if (nEl && g.name) nEl.textContent = g.name;
+        if (gEl && g.genre) gEl.textContent = g.genre;
       });
     });
   };
@@ -198,6 +355,9 @@
     inFlight = true;
     let updatedAny = false;
     try {
+      if (await syncSiteGamesFromSupabase()) updatedAny = true;
+
+      const universeIds = [...games.keys()];
       if (universeIds.length) {
         try {
           const det = await fetchJson(`https://games.roproxy.com/v1/games?universeIds=${encodeURIComponent(universeIds.join(','))}`);
@@ -208,6 +368,8 @@
             cur.playing = Number(d.playing) || 0;
             cur.visits = Number(d.visits) || 0;
             if (d.name) cur.name = d.name;
+            const genre = d.genre_l2 || d.genre_l1 || d.genre;
+            if (genre) cur.genre = genre;
             updatedAny = true;
           }
         } catch (e) {}

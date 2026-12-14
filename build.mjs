@@ -9,7 +9,14 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '44'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '45'; // bump to make browsers fetch fresh CSS/JS
+
+// Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
+const dashConfigText = existsSync(join(src, 'dashboard', 'config.js'))
+  ? readFileSync(join(src, 'dashboard', 'config.js'), 'utf8')
+  : '';
+const SUPABASE_URL = (dashConfigText.match(/supabaseUrl\s*:\s*['"]([^'"]+)['"]/) || [])[1] || '';
+const SUPABASE_ANON_KEY = (dashConfigText.match(/supabaseAnonKey\s*:\s*['"]([^'"]+)['"]/) || [])[1] || '';
 
 const FOUNDERS = [
   { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
@@ -55,6 +62,12 @@ const EXTRA_GAMES = [
     name: '+1 Ninja Monkey Escape [W2🧑‍💻]',
     label: 'RUSHED',
     url: 'https://www.roblox.com/games/94808001424784/1-Ninja-Monkey-Escape',
+  },
+  {
+    universeId: '9745798212',
+    name: 'Push the Rock',
+    label: 'RUSHED',
+    url: 'https://www.roblox.com/games/139574563597312/Push-the-Rock',
   },
 ];
 
@@ -142,17 +155,60 @@ async function loadGames(uids, branchName, branchUrl) {
   }).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
 }
 
+async function loadSupabaseSiteGames() {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return [];
+  try {
+    const rows = await fetchJson(
+      `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/site_games?select=universe_id,place_id,name,label,url,genre,thumb_url&order=created_at.desc`,
+      { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+    );
+    return Array.isArray(rows) ? rows.map(r => ({
+      universeId: String(r.universe_id),
+      placeId: String(r.place_id),
+      name: r.name || 'Untitled',
+      label: r.label || 'RUSHED',
+      url: r.url || `https://www.roblox.com/games/${r.place_id}`,
+      genre: r.genre || 'Roblox',
+      thumbUrl: r.thumb_url || null,
+      fromSiteGames: true,
+    })) : [];
+  } catch (err) {
+    console.warn('[build] Could not fetch dashboard site_games from Supabase:', err.message);
+    return [];
+  }
+}
+
 async function loadExtraGames() {
+  const dbGames = await loadSupabaseSiteGames();
+  const seen = new Set();
+  const combined = [...EXTRA_GAMES.map(x => ({ ...x, fromSiteGames: false })), ...dbGames]
+    .filter(x => x.universeId && !seen.has(String(x.universeId)) && seen.add(String(x.universeId)));
   const out = [];
-  for (const x of EXTRA_GAMES) {
+  for (const x of combined) {
     try {
-      const games = await loadGames([x.universeId], x.label, x.url);
-      if (games.length) out.push(...games);
-      else throw new Error('no data');
+      const games = await loadGames([String(x.universeId)], x.label || 'RUSHED', x.url);
+      if (games.length) {
+        out.push(...games.map(g => ({ ...g, fromSiteGames: !!x.fromSiteGames })));
+      } else {
+        throw new Error('no data');
+      }
     } catch (err) {
       console.warn(`[build] Could not fetch extra game ${x.universeId}:`, err.message);
-      out.push({ universeId: x.universeId, name: x.name || 'Untitled', genre: 'Roblox', playing: 0, visits: 0, likePct: null,
-        thumbUrl: null, iconUrl: null, url: x.url, branchName: x.label, branchUrl: x.url });
+      out.push({
+        universeId: String(x.universeId),
+        placeId: x.placeId || '',
+        name: x.name || 'Untitled',
+        genre: x.genre || 'Roblox',
+        playing: 0,
+        visits: 0,
+        likePct: null,
+        thumbUrl: x.thumbUrl || null,
+        iconUrl: null,
+        url: x.url,
+        branchName: x.label || 'RUSHED',
+        branchUrl: x.url,
+        fromSiteGames: !!x.fromSiteGames,
+      });
     }
   }
   return out;
@@ -210,7 +266,7 @@ ${founders.map(f => `  <article class="founder-card">
 }
 
 function renderGameCard(g) {
-  return `<article class="bgame-card" data-universe-id="${esc(g.universeId)}">
+  return `<article class="bgame-card" data-universe-id="${esc(g.universeId)}"${g.fromSiteGames ? ' data-site-game="1"' : ''}>
   <a class="bgame-thumb" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">
     ${g.thumbUrl ? `<img src="${esc(g.thumbUrl)}" alt="${esc(g.name)}" loading="lazy">` : `<div class="bgame-placeholder">${esc(g.name)}</div>`}
   </a>
@@ -275,7 +331,7 @@ ${branches.map(b => `    <a class="hero-branch-row" href="branches/#branch-${esc
     </a>`).join('\n')}
   </div>
   <div class="hero-panel-foot">
-    <span>${allGames.length} public ${allGames.length === 1 ? 'game' : 'games'} live across branches</span>
+    <span data-hero-games-summary>${allGames.length} public ${allGames.length === 1 ? 'game' : 'games'} live across branches</span>
     <a href="branches/">View branches ↗</a>
   </div>
 </div>`;
@@ -290,10 +346,12 @@ function renderStudioStatsHtml(branches) {
   const members = branches.reduce((t, b) => t + (b.members || 0), 0);
   const builtAt = new Date().toISOString();
   const livePayload = JSON.stringify({
+    supabaseUrl: SUPABASE_URL,
+    supabaseAnonKey: SUPABASE_ANON_KEY,
     branches: branches.map(b => ({ id: b.id, members: b.members, gamesCount: b.games.length })),
-    games: games.map(g => ({ universeId: g.universeId, playing: g.playing, visits: g.visits })),
+    games: games.map(g => ({ universeId: g.universeId, playing: g.playing, visits: g.visits, base: !g.fromSiteGames })),
   }).replace(/</g, '\\u003c');
-  const stat = (key, value, label, extra = '') => `<div class="sstat${extra}"><b data-sstat="${key}">${value}</b><span>${label}</span></div>`;
+  const stat = (key, value, label, extra = '') => `<div class="sstat${extra}"><b data-sstat="${key}">${value}</b><span data-sstat-label="${key}">${label}</span></div>`;
   return `<div class="studio-stats" role="group" aria-label="RUSHED totals across all groups">
   ${stat('playing', `<i class="live-dot" aria-hidden="true"></i>${playing.toLocaleString('en-US')}`, 'Playing now', ' sstat-live')}
   ${stat('visits', fmt(visits), 'Total visits')}
@@ -309,9 +367,9 @@ function renderAllGamesHtml(branches) {
   const seen = new Set();
   const all = [...branches.flatMap(b => b.games), ...extraGames].filter(g => !seen.has(g.universeId) && seen.add(g.universeId)).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
   if (!all.length) {
-    return `<p class="branch-empty">No public games listed yet. Check our <a href="{{root}}branches/">studio branches</a> as new titles launch.</p>`;
+    return `<div class="bgame-grid" data-all-games="1"></div>`;
   }
-  return `<div class="bgame-grid">\n${all.map(renderGameCard).join('\n')}\n</div>`;
+  return `<div class="bgame-grid" data-all-games="1">\n${all.map(renderGameCard).join('\n')}\n</div>`;
 }
 
 const [foundersData, branchesData, extraGames] = await Promise.all([loadFoundersData(), loadBranchesData(), loadExtraGames()]);
