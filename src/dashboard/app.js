@@ -2921,6 +2921,11 @@ grant insert, update, delete on public.site_games to authenticated;`;
     }
     const pick = (kind, cur, gameId) => incEntries.filter(e => e.kind === kind && e.currency === cur && (gameId === undefined || e.game_id === gameId));
     const isIncomeEditor = () => isOwner();
+    // Most recent single day (up to today) that has an estimate, optionally for one game.
+    const latestDay = gameId => {
+      const days = pick('estimated', 'ROBUX', gameId).filter(e => e.period_start === e.period_end).map(e => dnum(e.period_start)).filter(d => d <= todayN());
+      return days.length ? Math.max(...days) : null;
+    };
 
     async function loadIncome() {
       if (incLoading) return incLoading;
@@ -2959,7 +2964,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
         setup.textContent = `Income tracking isn't set up in Supabase yet (${incErr}). Run the whole supabase/setup.sql file again in Supabase → SQL Editor. It's safe to run more than once.`;
       } else setup.hidden = true;
 
-      const y = todayN() - 1;
+      const y = todayN();
       const stat = (id, val, sub) => { $('#' + id).textContent = val; $('#' + id + '-sub').textContent = sub; };
       const both = (kind, label) => {
         const r = pick(kind, 'ROBUX'), u = pick(kind, 'USD');
@@ -2984,7 +2989,10 @@ grant insert, update, delete on public.site_games to authenticated;`;
         if (conf.value != null) parts.push(`confirmed ${money(conf.value, 'ROBUX')} (${conf.covered}/${n})`);
         $('#' + id + '-sub').textContent = parts.join(' · ');
       };
-      win('inc-d', y, y, 1); win('inc-w', y - 6, y, 7); win('inc-m', y - 29, y, 30);
+      const ld = latestDay();
+      if (ld != null) { win('inc-d', ld, ld, 1); $('#inc-d-sub').textContent = `${new Date(dstr(ld) + 'T12:00:00Z').toLocaleDateString()} · ` + $('#inc-d-sub').textContent.replace(/ · 1\/1 day with data/, ''); }
+      else { $('#inc-d').textContent = '—'; $('#inc-d-sub').textContent = 'no estimates yet'; }
+      win('inc-w', y - 6, y, 7); win('inc-m', y - 29, y, 30);
 
       $('#inc-games-n').textContent = incGames.length;
       const st = incSettings;
@@ -3048,15 +3056,15 @@ grant insert, update, delete on public.site_games to authenticated;`;
 
     function paintIncomeRows(y) {
       const rows = incGames.map(g => {
-        const est = pick('estimated', 'ROBUX', g.id), conf = pick('confirmed', 'ROBUX', g.id);
-        const yd = windowSum(est, y, y), m = windowSum(est, y - 29, y), cm = windowSum(conf, y - 29, y);
+        const est = pick('estimated', 'ROBUX', g.id), conf = pick('confirmed', 'ROBUX', g.id), ld = latestDay(g.id);
+        const yd = ld != null ? windowSum(est, ld, ld) : { value: null }, m = windowSum(est, y - 29, y), cm = windowSum(conf, y - 29, y);
         const payR = pick('payout', 'ROBUX', g.id), payU = pick('payout', 'USD', g.id), confU = windowSum(pick('confirmed', 'USD', g.id), y - 29, y);
         const sum = l => (l.length ? l.reduce((t, e) => t + entryShare(e), 0) : null);
         const [cls, txt] = CX_STATUS[g.cx_status] || ['', g.cx_status];
         return { g, yd: yd.value, html: el('div', { class: 'tr', role: 'row' },
           el('span', { class: 'g-name', role: 'cell' }, el('button', { type: 'button', onclick: () => openIncomeGame(g.id) }, g.name), el('small', {}, `Universe #${g.universe_id}`)),
           el('span', { role: 'cell' }, shareLabel(g), el('small', {}, `${Number(g.ownership_pct)}% owned${Number(g.revenue_share_pct) ? ` · ${Number(g.revenue_share_pct)}% shared` : ''}`)),
-          el('span', { role: 'cell' }, yd.value != null ? money(yd.value, 'ROBUX') : '—', el('small', {}, yd.value != null ? 'CreatorExchange est.' : 'no data')),
+          el('span', { role: 'cell' }, yd.value != null ? money(yd.value, 'ROBUX') : '—', el('small', {}, yd.value != null ? `est. · ${new Date(dstr(ld) + 'T12:00:00Z').toLocaleDateString()}` : 'no data')),
           el('span', { role: 'cell', class: 'inc-hide-md' }, m.value != null ? money(m.value, 'ROBUX') : '—', el('small', {}, m.value != null ? `${m.covered}/30 days` : 'no data')),
           el('span', { role: 'cell' }, cm.value != null ? money(cm.value, 'ROBUX') : confU.value != null ? money(confU.value, 'USD') : '—',
             el('small', {}, cm.value != null && confU.value != null ? `+ ${money(confU.value, 'USD')}` : cm.value != null || confU.value != null ? 'Creator Hub' : 'none entered')),
@@ -3271,13 +3279,13 @@ grant insert, update, delete on public.site_games to authenticated;`;
 
     function openIncomeGame(id) {
       const g = incGame(id); if (!g) return;
-      const y = todayN() - 1;
+      const y = todayN(), ld = latestDay(g.id);
       const [cls, txt] = CX_STATUS[g.cx_status] || ['', g.cx_status];
       const sum = (kind, cur) => { const l = pick(kind, cur, g.id); return l.length ? l.reduce((t, e) => t + entryShare(e), 0) : null; };
       const sections = [
         el('div', { class: 'metrics' },
           metric('RUSHED share', shareLabel(g), `${Number(g.ownership_pct)}% owned · ${Number(g.revenue_share_pct)}% paid out first`),
-          metric('Est. yesterday', (v => (v != null ? money(v, 'ROBUX') : '—'))(windowSum(pick('estimated', 'ROBUX', g.id), y, y).value), 'CreatorExchange'),
+          metric('Est. latest day', ld != null ? money(windowSum(pick('estimated', 'ROBUX', g.id), ld, ld).value, 'ROBUX') : '—', ld != null ? `CreatorExchange · ${new Date(dstr(ld) + 'T12:00:00Z').toLocaleDateString()}` : 'CreatorExchange'),
           metric('Confirmed (all)', sum('confirmed', 'ROBUX') != null ? money(sum('confirmed', 'ROBUX'), 'ROBUX') : '—', sum('confirmed', 'USD') != null ? `+ ${money(sum('confirmed', 'USD'), 'USD')}` : ''),
           metric('Payouts (all)', sum('payout', 'USD') != null ? money(sum('payout', 'USD'), 'USD') : '—', sum('payout', 'ROBUX') != null ? `+ ${money(sum('payout', 'ROBUX'), 'ROBUX')}` : '')),
         el('div', { class: 'row-btns' },

@@ -1369,8 +1369,10 @@ insert into public.income_settings (id) values (true) on conflict do nothing;
 create table if not exists public.income_cx_requests (   -- CreatorExchange page requests waiting for an answer
   id      bigint primary key,
   game_id bigint not null references public.income_games(id) on delete cascade,
+  hop     smallint not null default 0,                     -- redirects followed so far
   sent_at timestamptz not null default now()
 );
+alter table public.income_cx_requests add column if not exists hop smallint not null default 0;
 
 -- Remember who changed what; a person editing an amount marks it as a manual correction.
 create or replace function public.income_entry_touch() returns trigger
@@ -1440,71 +1442,100 @@ grant select, insert, update, delete on public.income_games, public.income_entri
 grant select on public.income_settings to authenticated;
 grant update (cx_enabled) on public.income_settings to authenticated;
 
--- Read the "yesterday's revenue" (Robux) figure from a CreatorExchange game page.
--- Returns null amount unless every match found agrees on one value.
-create or replace function public.income_cx_parse(html text, out amount numeric, out evidence text, out page_title text)
+-- Read the public daily revenue estimate (Robux) from a CreatorExchange game page.
+-- The page embeds it as revenue_last_day: {"value": N, "percent_change": P} and dates it in kpiData.
+-- Returns a null amount unless the value is read unambiguously.
+drop function if exists public.income_cx_parse(text);
+create or replace function public.income_cx_parse(html text, out amount numeric, out evidence text, out page_title text, out data_date date)
 language plpgsql immutable set search_path = public as $$
-declare txt text; m text[]; vals numeric[] := '{}'; snips text[] := '{}'; v numeric; mult numeric;
+declare txt text; m text[]; vals numeric[] := '{}'; snips text[] := '{}'; mult numeric; pos int; slice text; obj jsonb;
 begin
   page_title := trim(substring(html from '(?i)<title[^>]*>([^<]*)</title>'));
-  -- 1) structured data in the page (keys like "yesterdayRevenue": 16)
-  for m in select regexp_matches(html, '\\?"([A-Za-z_]*(?:yesterday|Yesterday|1d|1D)[A-Za-z_]*(?:rev|Rev|REV)[A-Za-z_]*|(?:rev|Rev)[A-Za-z_]*(?:Yesterday|1d|1D)[A-Za-z_]*)\\?"\s*:\s*\\?"?([0-9]+(?:\.[0-9]+)?)', 'g') loop
-    vals := vals || m[2]::numeric; snips := snips || (m[1] || ': ' || m[2]);
-  end loop;
-  -- 2) the visible stat ("Robux Rev." next to the number)
-  if cardinality(vals) = 0 then
-    txt := regexp_replace(html, '<script[^>]*>.*?</script>', ' ', 'gi');
-    txt := regexp_replace(txt, '<style[^>]*>.*?</style>', ' ', 'gi');
-    txt := regexp_replace(txt, '<noscript[^>]*>.*?</noscript>', ' ', 'gi');
-    txt := regexp_replace(txt, '<img[^>]*alt="([^"]*)"[^>]*>', ' \1 ', 'gi');
-    txt := regexp_replace(txt, '<[^>]+>', ' ', 'g');
-    txt := replace(replace(replace(txt, '&nbsp;', ' '), '&amp;', '&'), '&#x27;', '''');
-    txt := regexp_replace(txt, '\s+', ' ', 'g');
-    for m in select regexp_matches(txt, 'Robux ?Rev\.? ?(?:\(1d\) ?)?(?:R\$ ?)?([0-9][0-9,]*(?:\.[0-9]+)?)([KMB])?(?![0-9.,]| ?%)', 'g')
-             union all
-             select regexp_matches(txt, '(?:^|[^0-9.,%-])([0-9][0-9,]*(?:\.[0-9]+)?)([KMB])? ?Robux ?Rev\.', 'g') loop
-      mult := case m[2] when 'K' then 1e3 when 'M' then 1e6 when 'B' then 1e9 else 1 end;
-      vals := vals || (replace(m[1], ',', '')::numeric * mult);
-      snips := snips || left(substring(txt from greatest(1, position(m[1] in txt) - 40) for 90), 120);
-    end loop;
+  pos := strpos(coalesce(html, ''), 'kpiData');
+  if pos > 0 then
+    m := regexp_match(replace(substr(html, pos, 400), '\"', '"'), '"date"\s*:\s*"(\d{4}-\d{2}-\d{2})');
+    begin data_date := m[1]::date; exception when others then data_date := null; end;
   end if;
+  -- 1) the structured value the page is built from
+  pos := strpos(coalesce(html, ''), 'revenue_last_day');
+  if pos > 0 then
+    m := regexp_match(replace(substr(html, pos, 300), '\"', '"'), '^revenue_last_day"\s*:\s*(\{[^}]{1,240}\}|null)');
+    if m is null then
+      evidence := 'Found revenue_last_day but could not read it, nothing saved.';
+      return;
+    end if;
+    begin obj := m[1]::jsonb; exception when others then obj := null; end;
+    if obj is not null and jsonb_typeof(obj -> 'value') = 'number' and (obj ->> 'value')::numeric between 0 and 1e10 then
+      amount := round((obj ->> 'value')::numeric, 2);
+      evidence := left('revenue_last_day: ' || obj::text || coalesce(' · date ' || data_date::text, ''), 300);
+    end if;
+    return;   -- the page says there is no estimate (or it is unreadable): never guess from other text
+  end if;
+  -- 2) fallback if the page layout changes: the visible stat ("Robux Rev." next to the number)
+  txt := regexp_replace(html, '<script[^>]*>.*?</script>', ' ', 'gi');
+  txt := regexp_replace(txt, '<style[^>]*>.*?</style>', ' ', 'gi');
+  txt := regexp_replace(txt, '<noscript[^>]*>.*?</noscript>', ' ', 'gi');
+  txt := regexp_replace(txt, '<img[^>]*alt="([^"]*)"[^>]*>', ' \1 ', 'gi');
+  txt := regexp_replace(txt, '<[^>]+>', ' ', 'g');
+  txt := replace(replace(replace(txt, '&nbsp;', ' '), '&amp;', '&'), '&#x27;', '''');
+  txt := regexp_replace(txt, '\s+', ' ', 'g');
+  for m in select regexp_matches(txt, 'Robux ?Rev\.? ?(?:\(1d\) ?)?(?:R\$ ?)?([0-9][0-9,]*(?:\.[0-9]+)?)([KMB])?(?![0-9.,]| ?%)', 'g')
+           union all
+           select regexp_matches(txt, '(?:^|[^0-9.,%-])([0-9][0-9,]*(?:\.[0-9]+)?)([KMB])? ?Robux ?Rev\.', 'g') loop
+    mult := case m[2] when 'K' then 1e3 when 'M' then 1e6 when 'B' then 1e9 else 1 end;
+    vals := vals || (replace(m[1], ',', '')::numeric * mult);
+    snips := snips || left(substring(txt from greatest(1, position(m[1] in txt) - 40) for 90), 120);
+  end loop;
   select array_agg(distinct x) into vals from unnest(vals) x;
   if cardinality(vals) = 1 and vals[1] < 1e10 then
     amount := vals[1];
     evidence := left(array_to_string(snips, ' | '), 300);
-  else
-    amount := null;
-    evidence := case when cardinality(vals) > 1 then 'Several different values found, nothing saved: ' || array_to_string(vals::text[], ', ') else null end;
+  elsif cardinality(vals) > 1 then
+    evidence := 'Several different values found, nothing saved: ' || array_to_string(vals::text[], ', ');
   end if;
 end $$;
 revoke all on function public.income_cx_parse(text) from public, anon, authenticated;
 
-create or replace function public.income_cx_send(gid bigint) returns void
+drop function if exists public.income_cx_send(bigint);
+create or replace function public.income_cx_send(gid bigint, hop smallint default 0) returns void
 language plpgsql security definer set search_path = public as $$
 declare g income_games; rid bigint;
 begin
   select * into g from income_games where id = gid;
-  if g.id is null or coalesce(g.cx_url, '') !~ '^https://creatorexchange\.io/' then return; end if;
-  if exists (select 1 from income_cx_requests where game_id = gid) then return; end if;
+  if g.id is null or coalesce(g.cx_url, '') !~ '^https://creatorexchange\.io/roblox-game/[0-9]+' then return; end if;
+  if exists (select 1 from income_cx_requests r where r.game_id = gid) then return; end if;
   rid := net.http_get(url := g.cx_url,
     headers := '{"Accept":"text/html","User-Agent":"RUSHED-Studio-Dashboard/1.0 (+https://fatalquackers.github.io/rushed/)"}'::jsonb,
     timeout_milliseconds := 20000);
-  insert into income_cx_requests (id, game_id) values (rid, gid) on conflict (id) do nothing;
+  insert into income_cx_requests (id, game_id, hop) values (rid, gid, income_cx_send.hop) on conflict (id) do nothing;
   perform set_config('rushed.income_system', 'on', true);
   update income_games set cx_checked_at = now() where id = gid;
   perform set_config('rushed.income_system', 'off', true);
 end $$;
-revoke all on function public.income_cx_send(bigint) from public, anon, authenticated;
+revoke all on function public.income_cx_send(bigint, smallint) from public, anon, authenticated;
 
 create or replace function public.income_cx_process() returns int
 language plpgsql security definer set search_path = public as $$
-declare q record; p record; done int := 0; yday date := ((now() at time zone 'utc')::date - 1);
+declare q record; p record; done int := 0; yday date := ((now() at time zone 'utc')::date - 1); loc text; nurl text;
 begin
   perform set_config('rushed.income_system', 'on', true);
-  for q in select r.id, r.game_id, h.status_code, h.content, h.error_msg
+  for q in select r.id, r.game_id, r.hop, h.status_code, h.content, h.error_msg, h.headers
              from income_cx_requests r join net._http_response h on h.id = r.id order by r.id loop
     done := done + 1;
     delete from income_cx_requests where id = q.id;
+    -- CreatorExchange redirects to the game's proper address: follow it (max 3 times, CreatorExchange only).
+    if q.status_code in (301, 302, 303, 307, 308) then
+      loc := nullif(trim(coalesce(q.headers ->> 'location', q.headers ->> 'Location', '')), '');
+      nurl := case when loc ~ '^/roblox-game/[0-9]+' then 'https://creatorexchange.io' || loc
+                   when loc ~ '^https://creatorexchange\.io/roblox-game/[0-9]+' then loc end;
+      if nurl is not null and q.hop < 3 then
+        update income_games set cx_url = nurl where id = q.game_id;
+        perform income_cx_send(q.game_id, (q.hop + 1)::smallint);
+      else
+        update income_games set cx_status = 'error', cx_note = 'CreatorExchange sent the request somewhere unexpected; nothing read.' where id = q.game_id;
+      end if;
+      continue;
+    end if;
     if q.status_code in (401, 403, 429, 503) or coalesce(q.content, '') ~* 'cf-chl|challenge-platform|captcha|just a moment' then
       -- Protected or rate-limited: stop for a day, never try to get around it.
       update income_settings set blocked_until = now() + interval '24 hours',
@@ -1528,8 +1559,8 @@ begin
       continue;
     end if;
     insert into income_entries as e (game_id, kind, currency, amount, period_start, period_end, share_applied, source, source_detail, source_url, evidence, entered_by)
-    select q.game_id, 'estimated', 'ROBUX', p.amount, yday, yday, false, 'creatorexchange',
-           'CreatorExchange public estimate of the game''s revenue yesterday (UTC)', g.cx_url, p.evidence, null
+    select q.game_id, 'estimated', 'ROBUX', p.amount, coalesce(p.data_date, yday), coalesce(p.data_date, yday), false, 'creatorexchange',
+           'CreatorExchange public estimate of the game''s revenue for one day', g.cx_url, p.evidence, null
       from income_games g where g.id = q.game_id
     on conflict (game_id, period_start, kind, source) where source = 'creatorexchange'
     do update set amount = excluded.amount, evidence = excluded.evidence, updated_at = now()
