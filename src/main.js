@@ -404,3 +404,204 @@
     if (!document.hidden) refreshLive();
   });
 })();
+
+// Playverse-inspired motion: scroll reveals, number count-ups, cursor spotlight/tilt, and Midnight Blue starfield canvas.
+(() => {
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // 1. Staggered Scroll Reveals (.rv -> .rv.in)
+  const revealTargets = Array.from(document.querySelectorAll('.rsec-head, .rgrid-3 .rcard, .rgrid-2 .rcard, .bgame-card, .branch-card, .fcard, .rband, .side-card'));
+  if (!reduced && 'IntersectionObserver' in window && revealTargets.length) {
+    // Assign neat stagger delays within sibling grids
+    const siblingCounters = new WeakMap();
+    for (const node of revealTargets) {
+      const parent = node.parentElement || document.body;
+      const idx = siblingCounters.get(parent) || 0;
+      siblingCounters.set(parent, idx + 1);
+      node.classList.add('rv');
+      node.style.setProperty('--d', `${Math.min(idx, 6) * 65}ms`);
+    }
+    const io = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.isIntersecting) {
+          e.target.classList.add('in');
+          io.unobserve(e.target);
+        }
+      }
+    }, { threshold: 0.08, rootMargin: '0px 0px -40px 0px' });
+    revealTargets.forEach(n => io.observe(n));
+
+    // Watch for dynamically added site_games cards so they reveal smoothly too
+    const mo = new MutationObserver(muts => {
+      for (const m of muts) {
+        m.addedNodes.forEach(n => {
+          if (n.nodeType === 1 && n.matches && n.matches('.bgame-card') && !n.classList.contains('rv')) {
+            n.classList.add('rv');
+            requestAnimationFrame(() => n.classList.add('in'));
+          }
+        });
+      }
+    });
+    document.querySelectorAll('.bgame-grid[data-all-games="1"]').forEach(g => mo.observe(g, { childList: true }));
+  }
+
+  // 2. Smooth Studio Totals Number Count-Up (syncs with loader vanish)
+  const parseCompact = text => {
+    const clean = String(text || '').replace(/,/g, '').trim();
+    const m = clean.match(/^([\d.]+)\s*([KMB])?$/i);
+    if (!m) return null;
+    const base = parseFloat(m[1]);
+    const unit = (m[2] || '').toUpperCase();
+    const mult = unit === 'B' ? 1e9 : unit === 'M' ? 1e6 : unit === 'K' ? 1e3 : 1;
+    return { value: base * mult, unit, decimals: m[1].includes('.') ? m[1].split('.')[1].length : 0 };
+  };
+  const formatCompact = (val, spec) => {
+    if (spec.unit === 'B') return (val / 1e9).toFixed(spec.decimals) + 'B';
+    if (spec.unit === 'M') return (val / 1e6).toFixed(spec.decimals) + 'M';
+    if (spec.unit === 'K') return (val / 1e3).toFixed(spec.decimals) + 'K';
+    return Math.round(val).toLocaleString('en-US');
+  };
+  const runCountUps = () => {
+    if (reduced) return;
+    document.querySelectorAll('[data-sstat]').forEach((el, idx) => {
+      const key = el.getAttribute('data-sstat');
+      const spec = parseCompact(el.textContent);
+      if (!spec || spec.value <= 0) return;
+      const isLive = key === 'playing';
+      const duration = 950 + idx * 120;
+      const start = performance.now();
+      const step = now => {
+        const p = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const cur = formatCompact(spec.value * eased, spec);
+        if (isLive) el.innerHTML = `<i class="live-dot" aria-hidden="true"></i>${cur}`;
+        else el.textContent = cur;
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  };
+  if (document.documentElement.classList.contains('is-loading')) {
+    window.addEventListener('rushed:ready', () => setTimeout(runCountUps, 240), { once: true });
+  } else {
+    runCountUps();
+  }
+
+  // 3. Cursor Spotlight Glow (--gx, --gy) + Subtle 3D Hover Tilt on Game Cards
+  const finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+  if (!reduced && finePointer) {
+    const spotSelector = '.sstat, .rgrid-3 .rcard, .bgame-card, .branch-card, .rband, .hero-panel';
+    document.addEventListener('pointermove', e => {
+      const card = e.target && e.target.closest ? e.target.closest(spotSelector) : null;
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      card.style.setProperty('--gx', `${x}px`);
+      card.style.setProperty('--gy', `${y}px`);
+      if (card.classList.contains('bgame-card')) {
+        const rx = ((y / r.height) - 0.5) * -5.5;
+        const ry = ((x / r.width) - 0.5) * 6.5;
+        card.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+        card.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+        card.classList.add('pv-tilting');
+      }
+    }, { passive: true });
+    document.addEventListener('pointerout', e => {
+      const card = e.target && e.target.closest ? e.target.closest('.bgame-card') : null;
+      if (card && (!e.relatedTarget || !card.contains(e.relatedTarget))) {
+        card.classList.remove('pv-tilting');
+        card.style.removeProperty('--rx');
+        card.style.removeProperty('--ry');
+      }
+    }, { passive: true });
+  }
+
+  // 4. Midnight Blue Ambient Starfield & Diagonal Light Streaks Canvas
+  const canvas = document.querySelector('.mb-particles');
+  if (canvas && !reduced) {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      let W = 0, H = 0, dpr = 1;
+      const resize = () => {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      resize();
+      window.addEventListener('resize', resize, { passive: true });
+
+      const rand = (a, b) => a + Math.random() * (b - a);
+      const stars = Array.from({ length: 78 }, () => ({
+        x: Math.random() * (W || 1200),
+        y: Math.random() * (H || 800),
+        r: rand(0.6, 2.0),
+        vy: rand(-0.18, -0.04),
+        vx: rand(-0.08, 0.08),
+        ph: rand(0, Math.PI * 2),
+        sp: rand(0.012, 0.03),
+        color: Math.random() < 0.38 ? '#38BDF8' : Math.random() < 0.65 ? '#60A5FA' : '#F8FAFC',
+      }));
+      const streaks = Array.from({ length: 4 }, () => ({
+        x: rand(0, W || 1200),
+        y: rand(-H || -600, 0),
+        len: rand(70, 150),
+        speed: rand(2.2, 4.2),
+        alpha: rand(0.14, 0.34),
+      }));
+
+      let raf = 0;
+      const frame = () => {
+        if (document.hidden) { raf = 0; return; }
+        ctx.clearRect(0, 0, W, H);
+
+        for (const s of stars) {
+          s.x += s.vx;
+          s.y += s.vy;
+          s.ph += s.sp;
+          if (s.y < -10) { s.y = H + 10; s.x = Math.random() * W; }
+          if (s.x < -10) s.x = W + 10;
+          if (s.x > W + 10) s.x = -10;
+          const a = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(s.ph));
+          ctx.globalAlpha = a;
+          ctx.fillStyle = s.color;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Occasional sleek diagonal Midnight Blue / cyan light streaks
+        ctx.lineCap = 'round';
+        for (const st of streaks) {
+          st.x -= st.speed * 0.65;
+          st.y += st.speed;
+          if (st.y - st.len > H || st.x + st.len < 0) {
+            st.x = rand(W * 0.25, W * 1.25);
+            st.y = rand(-H * 0.6, -40);
+            st.len = rand(70, 150);
+          }
+          const grad = ctx.createLinearGradient(st.x, st.y, st.x + st.len * 0.65, st.y - st.len);
+          grad.addColorStop(0, `rgba(56, 189, 248, ${st.alpha})`);
+          grad.addColorStop(0.45, `rgba(59, 130, 246, ${st.alpha * 0.45})`);
+          grad.addColorStop(1, 'rgba(23, 79, 165, 0)');
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(st.x, st.y);
+          ctx.lineTo(st.x + st.len * 0.65, st.y - st.len);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        raf = requestAnimationFrame(frame);
+      };
+      raf = requestAnimationFrame(frame);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !raf) raf = requestAnimationFrame(frame);
+      });
+    }
+  }
+})();

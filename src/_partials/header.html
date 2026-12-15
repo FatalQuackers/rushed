@@ -26,6 +26,7 @@
         if (done) return; done = true;
         el.classList.add('loader-out');
         document.documentElement.classList.remove('is-loading');
+        window.dispatchEvent(new Event('rushed:ready'));
         setTimeout(function () { el.remove(); }, 1150);
       }
       function tick(now) {
@@ -113,6 +114,7 @@
       <line x1="1440" y1="420" x2="300" y2="1024" stroke="url(#mb-edge)" stroke-width="1.5"/>
       <line x1="520" y1="0" x2="260" y2="640" stroke="url(#mb-edge)" stroke-width="1"/>
     </svg>
+    <canvas class="mb-particles" aria-hidden="true"></canvas>
   </div>
   <div class="progress" aria-hidden="true"><span></span></div>
 

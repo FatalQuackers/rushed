@@ -1778,3 +1778,167 @@ main, .footer { position: relative; z-index: 1; }
 }
 .loader-num::after { color: var(--mb-cyan); }
 @media (max-width: 560px) { .loader-inner { padding-bottom: 28px; } }
+
+/* ==========================================================
+   PLAYVERSE-INSPIRED MOTION SYSTEM (Midnight Blue Edition)
+   Entrances, scroll reveals, button shine sweep, icon bob/wiggle,
+   cursor spotlight glow, subtle 3D card tilt & ambient starfield
+   ========================================================== */
+.mb-particles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  opacity: 0.9;
+}
+:root[data-theme="light"] .mb-particles { opacity: 0.18; }
+
+@keyframes pv-drop {
+  from { opacity: 0; transform: translateY(-100%); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes pv-rise {
+  from { opacity: 0; transform: translateY(26px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes pv-pop {
+  0%   { opacity: 0; transform: scale(.86) translateY(30px) rotate(-1.6deg); }
+  62%  { opacity: 1; transform: scale(1.025) translateY(-2px) rotate(.35deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes pv-bob {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-5px); }
+}
+@keyframes pv-wiggle {
+  0%   { transform: rotate(0) scale(1); }
+  25%  { transform: rotate(-10deg) scale(1.1); }
+  60%  { transform: rotate(8deg) scale(1.1); }
+  100% { transform: rotate(0) scale(1); }
+}
+@keyframes pv-shine {
+  from { transform: translateX(0) skewX(-22deg); }
+  to   { transform: translateX(420%) skewX(-22deg); }
+}
+
+/* Pause entrance animations while the loading screen is covering the viewport */
+html.is-loading .header,
+html.is-loading .rhero h1,
+html.is-loading .rhero-lead,
+html.is-loading .rhero-actions,
+html.is-loading .hero-panel,
+html.is-loading .studio-stats,
+html.is-loading .sstat,
+html.is-loading .rpage-head h1,
+html.is-loading .rpage-lead {
+  animation-play-state: paused !important;
+  opacity: 0;
+}
+
+/* Staggered above-the-fold entrances */
+.header { animation: pv-drop .65s cubic-bezier(.2, .8, .2, 1) both; }
+.studio-stats { animation: pv-rise .65s .1s cubic-bezier(.2, .8, .2, 1) both; }
+.sstat { animation: pv-rise .55s cubic-bezier(.2, .8, .2, 1) both; }
+.sstat:nth-child(1) { animation-delay: .14s; }
+.sstat:nth-child(2) { animation-delay: .22s; }
+.sstat:nth-child(3) { animation-delay: .30s; }
+.sstat:nth-child(4) { animation-delay: .38s; }
+.sstat:nth-child(5) { animation-delay: .46s; }
+.rhero h1, .rpage-head h1 { animation: pv-pop .85s .18s cubic-bezier(.2, .9, .3, 1.15) both; }
+.rhero-lead, .rpage-lead { animation: pv-rise .65s .36s cubic-bezier(.2, .8, .2, 1) both; }
+.rhero-actions { animation: pv-rise .65s .48s cubic-bezier(.2, .8, .2, 1) both; }
+.hero-panel { animation: pv-rise .75s .32s cubic-bezier(.2, .8, .2, 1) both; }
+
+/* Playful staggered bob & hover wiggle on "How RUSHED works" icon badges */
+.rcard-ico { animation: pv-bob 3.4s ease-in-out infinite; }
+.rgrid-3 .rcard:nth-child(2) .rcard-ico { animation-delay: -.9s; }
+.rgrid-3 .rcard:nth-child(3) .rcard-ico { animation-delay: -1.8s; }
+.rgrid-3 .rcard:hover .rcard-ico { animation: pv-wiggle .58s ease; }
+
+/* Diagonal glass shine sweep on primary & CTA buttons */
+.btn-solid, .btn-outline, .nav .nav-cta {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.btn-solid::after, .btn-outline::after, .nav .nav-cta::after {
+  content: '';
+  display: block !important;
+  position: absolute;
+  top: 0;
+  left: -70%;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.36), transparent);
+  transform: skewX(-22deg);
+  pointer-events: none;
+  z-index: 1;
+}
+.btn-solid:hover::after, .btn-outline:hover::after, .nav .nav-cta:hover::after {
+  animation: pv-shine .72s cubic-bezier(.2, .7, .2, 1);
+}
+
+/* Cursor-tracking Midnight Blue radial spotlight glow (--gx, --gy) */
+.sstat, .rgrid-3 .rcard, .bgame-card, .branch-card, .rband, .hero-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.sstat::before, .rgrid-3 .rcard::before, .bgame-card::before, .branch-card::before, .rband::before, .hero-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(240px circle at var(--gx, 50%) var(--gy, 50%), rgba(59, 130, 246, 0.34), rgba(56, 189, 248, 0.1) 42%, transparent 72%);
+  opacity: 0;
+  transition: opacity .26s ease;
+  pointer-events: none;
+}
+.sstat:hover::before, .rgrid-3 .rcard:hover::before, .bgame-card:hover::before, .branch-card:hover::before, .rband:hover::before, .hero-panel:hover::before {
+  opacity: 1;
+}
+.sstat { transition: background .2s ease, transform .22s cubic-bezier(.2, .8, .2, 1); }
+.sstat:hover { background: rgba(23, 79, 165, 0.18); }
+
+/* Smooth zoom on game card thumbnails + playful 3D tilt hover */
+.bgame-thumb img { transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+.bgame-card:hover .bgame-thumb img { transform: scale(1.06); }
+.bgame-card {
+  transform-style: preserve-3d;
+  transition: transform .24s cubic-bezier(.2, .8, .2, 1), border-color .22s ease, box-shadow .24s ease;
+}
+.bgame-card.pv-tilting {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-6px);
+  border-color: rgba(96, 165, 250, 0.6);
+  box-shadow: 0 24px 52px -18px rgba(37, 99, 235, 0.55);
+}
+.rgrid-3 .rcard:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 20px 44px -18px rgba(37, 99, 235, 0.45);
+}
+
+/* Staggered scroll-reveal (.rv -> .rv.in) */
+.js .rv {
+  opacity: 0;
+  transform: translateY(30px);
+  transition: opacity .68s ease, transform .72s cubic-bezier(.2, .8, .2, 1);
+  transition-delay: var(--d, 0s);
+}
+.js .rv.in {
+  opacity: 1;
+  transform: none;
+}
+.js .rv.in:hover {
+  transition-delay: 0s;
+}
+.js .rgrid-3 .rcard.rv.in:hover { transform: translateY(-6px); }
+.js .bgame-card.rv.in:hover:not(.pv-tilting) { transform: translateY(-5px); }
+.js .bgame-card.rv.in.pv-tilting { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-6px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mb-shards, .mb-particles, .rcard-ico { animation: none !important; }
+  .js .rv { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .bgame-card.pv-tilting { transform: none !important; }
+}
