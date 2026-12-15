@@ -214,7 +214,7 @@
     playA.href = url;
     playA.target = '_blank';
     playA.rel = 'noopener noreferrer';
-    playA.textContent = 'Play on Roblox ↗';
+    playA.textContent = 'Play on Roblox';
 
     body.append(top, h3, stats, playA);
     card.append(thumbLink, body);

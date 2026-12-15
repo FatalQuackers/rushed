@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '48'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '49'; // bump to make browsers fetch fresh CSS/JS
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
 const dashConfigText = existsSync(join(src, 'dashboard', 'config.js'))
@@ -259,7 +259,7 @@ ${founders.map(f => `  <article class="founder-card">
       <span class="founder-role">${esc(f.role)}</span>
       <h3>${esc(f.username)}</h3>
       <p class="founder-meta">Leads ${esc(f.branch)}</p>
-      <a class="text-link" href="${esc(f.profileUrl)}" target="_blank" rel="noopener noreferrer">Roblox profile ↗</a>
+      <a class="text-link" href="${esc(f.profileUrl)}" target="_blank" rel="noopener noreferrer">Roblox profile</a>
     </div>
   </article>`).join('\n')}
 </div>`;
@@ -281,7 +281,7 @@ function renderGameCard(g) {
       <span><b data-game-visits>${fmt(g.visits)}</b> Visits</span>
       ${g.likePct != null ? `<span><b>${g.likePct}%</b> Likes</span>` : ''}
     </div>
-    <a class="btn-outline" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">Play on Roblox ↗</a>
+    <a class="btn-outline" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">Play on Roblox</a>
   </div>
 </article>`;
 }
@@ -293,7 +293,7 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}" dat
       <div class="branch-id">
         ${b.iconUrl ? `<img class="branch-icon" src="${esc(b.iconUrl)}" alt="${esc(b.name)} logo" loading="lazy">` : `<div class="branch-icon branch-icon-fallback">${esc(b.name.charAt(0))}</div>`}
         <div>
-          <span class="branch-tag">RUSHED BRANCH · GROUP #${esc(b.id)}</span>
+          <span class="branch-tag">RUSHED branch · Group #${esc(b.id)}</span>
           <h2>${esc(b.name)}</h2>
           <p class="branch-desc">${esc(b.description)}</p>
         </div>
@@ -304,11 +304,11 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}" dat
           <span><b>${b.games.length}</b> Public ${b.games.length === 1 ? 'Game' : 'Games'}</span>
           <span><b>@${esc(b.owner)}</b> Lead</span>
         </div>
-        <a class="btn-solid" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Open Roblox Group ↗</a>
+        <a class="btn-solid" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Open the Roblox group</a>
       </div>
     </div>
     <div class="branch-games-wrap">
-      <div class="branch-subhead"><span>Public Games</span><span>${b.games.length} listed on Roblox</span></div>
+      <div class="branch-subhead"><span>Public games</span><span>${b.games.length} listed on Roblox</span></div>
       ${b.games.length
         ? `<div class="bgame-grid">\n${b.games.map(renderGameCard).join('\n')}\n</div>`
         : `<p class="branch-empty">No public games in ${esc(b.name)} yet. They'll show up here once they're public on Roblox.</p>`}
@@ -327,12 +327,11 @@ function renderHeroBranchesHtml(branches) {
 ${branches.map(b => `    <a class="hero-branch-row" href="branches/#branch-${esc(b.id)}" data-branch-id="${esc(b.id)}">
       ${b.iconUrl ? `<img src="${esc(b.iconUrl)}" alt="${esc(b.name)}">` : `<span class="hb-init">${esc(b.name.charAt(0))}</span>`}
       <div><b>${esc(b.name)}</b><small data-branch-summary>${b.members != null ? `${b.members.toLocaleString()} members` : 'Roblox group'} · ${b.games.length} public ${b.games.length === 1 ? 'game' : 'games'}</small></div>
-      <span>↗</span>
     </a>`).join('\n')}
   </div>
   <div class="hero-panel-foot">
     <span data-hero-games-summary>${allGames.length} public ${allGames.length === 1 ? 'game' : 'games'} live across branches</span>
-    <a href="branches/">View branches ↗</a>
+    <a href="branches/">All branches</a>
   </div>
 </div>`;
 }
