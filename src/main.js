@@ -487,72 +487,62 @@
     runCountUps();
   }
 
-  // 3. Cursor Spotlight Glow, Magnetic Buttons, 3D Game & Founder Card Tilt + Ambient Cursor Halo
+  // 3. RAF-Throttled Cursor Spotlight Glow, Magnetic Buttons & 3D Card Tilt (zero scroll jank)
   const finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
-  let mouseNX = 0, mouseNY = 0; // normalized -1..1 for starfield parallax
   if (!reduced && finePointer) {
     const spotSelector = '.sstat, .rgrid-3 .rcard, .bgame-card, .branch-card, .rband, .hero-panel';
     const magSelector = '.btn-solid, .btn-outline, .nav .nav-cta';
-    const aura = document.createElement('div');
-    aura.className = 'mb-cursor-glow';
-    aura.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(aura);
-    let ax = window.innerWidth / 2, ay = window.innerHeight / 2, tx = ax, ty = ay, auraActive = false;
+    let lastEvent = null, moveRaf = 0;
 
-    const tickAura = () => {
-      if (!document.hidden && auraActive) {
-        ax += (tx - ax) * 0.11;
-        ay += (ty - ay) * 0.11;
-        aura.style.transform = `translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0)`;
-      }
-      requestAnimationFrame(tickAura);
-    };
-    requestAnimationFrame(tickAura);
+    const applyPointer = () => {
+      moveRaf = 0;
+      const e = lastEvent;
+      if (!e) return;
+      const target = e.target;
+      if (!target || !target.closest) return;
 
-    document.addEventListener('pointermove', e => {
-      tx = e.clientX;
-      ty = e.clientY;
-      mouseNX = (e.clientX / (window.innerWidth || 1) - 0.5) * 2;
-      mouseNY = (e.clientY / (window.innerHeight || 1) - 0.5) * 2;
-      if (!auraActive) { auraActive = true; aura.classList.add('on'); }
-
-      const card = e.target && e.target.closest ? e.target.closest(spotSelector) : null;
+      const card = target.closest(spotSelector);
       if (card) {
         const r = card.getBoundingClientRect();
         const x = e.clientX - r.left;
         const y = e.clientY - r.top;
-        card.style.setProperty('--gx', `${x}px`);
-        card.style.setProperty('--gy', `${y}px`);
+        card.style.setProperty('--gx', `${x.toFixed(0)}px`);
+        card.style.setProperty('--gy', `${y.toFixed(0)}px`);
         if (card.classList.contains('bgame-card')) {
-          const rx = ((y / r.height) - 0.5) * -5.5;
-          const ry = ((x / r.width) - 0.5) * 6.5;
+          const rx = ((y / r.height) - 0.5) * -5;
+          const ry = ((x / r.width) - 0.5) * 6;
           card.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
           card.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
           card.classList.add('pv-tilting');
         }
       }
 
-      const fcard = e.target && e.target.closest ? e.target.closest('.fcard') : null;
+      const fcard = target.closest('.fcard');
       if (fcard) {
         const r = fcard.getBoundingClientRect();
         const nx = (e.clientX - r.left) / r.width - 0.5;
         const ny = (e.clientY - r.top) / r.height - 0.5;
-        fcard.style.setProperty('--rx', `${(-ny * 5.5).toFixed(2)}deg`);
-        fcard.style.setProperty('--ry', `${(nx * 6.5).toFixed(2)}deg`);
-        fcard.style.setProperty('--px', `${(-nx * 14).toFixed(1)}px`);
-        fcard.style.setProperty('--py', `${(-ny * 10).toFixed(1)}px`);
+        fcard.style.setProperty('--rx', `${(-ny * 5).toFixed(2)}deg`);
+        fcard.style.setProperty('--ry', `${(nx * 6).toFixed(2)}deg`);
+        fcard.style.setProperty('--px', `${(-nx * 12).toFixed(1)}px`);
+        fcard.style.setProperty('--py', `${(-ny * 8).toFixed(1)}px`);
         fcard.classList.add('pv-tilting');
       }
 
-      const btn = e.target && e.target.closest ? e.target.closest(magSelector) : null;
+      const btn = target.closest(magSelector);
       if (btn) {
         const r = btn.getBoundingClientRect();
-        const mx = ((e.clientX - r.left) / r.width - 0.5) * 10;
-        const my = ((e.clientY - r.top) / r.height - 0.5) * 8;
+        const mx = ((e.clientX - r.left) / r.width - 0.5) * 9;
+        const my = ((e.clientY - r.top) / r.height - 0.5) * 7;
         btn.style.setProperty('--mx', `${mx.toFixed(1)}px`);
         btn.style.setProperty('--my', `${my.toFixed(1)}px`);
         btn.classList.add('pv-mag');
       }
+    };
+
+    document.addEventListener('pointermove', e => {
+      lastEvent = e;
+      if (!moveRaf) moveRaf = requestAnimationFrame(applyPointer);
     }, { passive: true });
 
     document.addEventListener('pointerout', e => {
@@ -571,80 +561,23 @@
         btn.style.removeProperty('--my');
       }
     }, { passive: true });
-
-    document.addEventListener('pointerleave', () => {
-      auraActive = false;
-      aura.classList.remove('on');
-    });
   }
 
-  // 4. Liquid Momentum Scrolling (Lenis-style smooth glide on desktop wheel) + Scroll Parallax
+  // 4. Scroll-Aware Header + Pause Canvas While Actively Scrolling (native GPU compositor scroll)
   const headerEl = document.querySelector('.header');
-  const shardsEl = document.querySelector('.mb-shards');
-  const syncScrollVisuals = () => {
-    const y = window.scrollY || 0;
-    if (headerEl) headerEl.classList.toggle('is-scrolled', y > 24);
-    if (shardsEl && !reduced) {
-      shardsEl.style.translate = `0 ${(y * -0.035).toFixed(1)}px`;
+  let isScrolling = false, scrollStopTimer = 0, lastScrolled = false;
+  const onScroll = () => {
+    const scrolled = (window.scrollY || 0) > 24;
+    if (headerEl && scrolled !== lastScrolled) {
+      lastScrolled = scrolled;
+      headerEl.classList.toggle('is-scrolled', scrolled);
     }
+    isScrolling = true;
+    clearTimeout(scrollStopTimer);
+    scrollStopTimer = setTimeout(() => { isScrolling = false; }, 140);
   };
-  window.addEventListener('scroll', syncScrollVisuals, { passive: true });
-  syncScrollVisuals();
-
-  if (!reduced && finePointer) {
-    let targetY = window.scrollY;
-    let currentY = window.scrollY;
-    let wheelRaf = 0;
-
-    const isInsideScrollable = node => {
-      let cur = node;
-      while (cur && cur !== document.body && cur !== document.documentElement) {
-        if (cur.tagName === 'TEXTAREA' || cur.tagName === 'SELECT') return true;
-        const style = getComputedStyle(cur);
-        if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) {
-          return true;
-        }
-        cur = cur.parentElement;
-      }
-      return false;
-    };
-
-    const stepScroll = () => {
-      const diff = targetY - currentY;
-      if (Math.abs(diff) < 0.4) {
-        currentY = targetY;
-        window.scrollTo(0, currentY);
-        wheelRaf = 0;
-        return;
-      }
-      currentY += diff * 0.11;
-      window.scrollTo(0, currentY);
-      wheelRaf = requestAnimationFrame(stepScroll);
-    };
-
-    window.addEventListener('wheel', e => {
-      if (e.ctrlKey || e.metaKey || document.documentElement.classList.contains('is-loading')) return;
-      if (isInsideScrollable(e.target)) return;
-      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      if (maxScroll <= 0) return;
-      e.preventDefault();
-      if (!wheelRaf) {
-        currentY = window.scrollY;
-        targetY = window.scrollY;
-      }
-      const delta = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY;
-      targetY = Math.max(0, Math.min(maxScroll, targetY + delta));
-      if (!wheelRaf) wheelRaf = requestAnimationFrame(stepScroll);
-    }, { passive: false });
-
-    // Keep momentum target synced if user drags scrollbar or uses keyboard arrows
-    window.addEventListener('scroll', () => {
-      if (!wheelRaf) {
-        currentY = window.scrollY;
-        targetY = window.scrollY;
-      }
-    }, { passive: true });
-  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
 
   // 5. Smooth Page Transition Fade on Internal Navigation
   if (!reduced) {
@@ -659,7 +592,7 @@
         if (dest.origin !== location.origin || (dest.pathname === location.pathname && dest.search === location.search)) return;
         e.preventDefault();
         document.documentElement.classList.add('is-leaving');
-        setTimeout(() => { location.href = dest.href; }, 170);
+        setTimeout(() => { location.href = dest.href; }, 160);
       } catch (err) {}
     });
     window.addEventListener('pageshow', () => {
@@ -667,80 +600,49 @@
     });
   }
 
-  // 6. Midnight Blue Ambient Starfield, Floating Bokeh Orbs & Diagonal Light Streaks Canvas
+  // 6. Ultra-Lightweight Midnight Blue Starfield & Light Streaks Canvas (1x DPR, 30fps cap, pauses during scroll)
   const canvas = document.querySelector('.mb-particles');
   if (canvas && !reduced) {
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (ctx) {
-      let W = 0, H = 0, dpr = 1;
+      let W = 0, H = 0;
       const resize = () => {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
         W = window.innerWidth;
         H = window.innerHeight;
-        canvas.width = Math.round(W * dpr);
-        canvas.height = Math.round(H * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        canvas.width = W;
+        canvas.height = H;
       };
       resize();
       window.addEventListener('resize', resize, { passive: true });
 
       const rand = (a, b) => a + Math.random() * (b - a);
-      const stars = Array.from({ length: 84 }, () => ({
+      const stars = Array.from({ length: 48 }, () => ({
         x: Math.random() * (W || 1200),
         y: Math.random() * (H || 800),
-        z: rand(0.3, 1.0),
-        r: rand(0.6, 2.0),
-        vy: rand(-0.2, -0.04),
-        vx: rand(-0.08, 0.08),
+        r: rand(0.7, 1.9),
+        vy: rand(-0.28, -0.07),
+        vx: rand(-0.1, 0.1),
         ph: rand(0, Math.PI * 2),
-        sp: rand(0.012, 0.03),
+        sp: rand(0.02, 0.05),
         color: Math.random() < 0.38 ? '#38BDF8' : Math.random() < 0.68 ? '#60A5FA' : '#F8FAFC',
       }));
-      const orbs = Array.from({ length: 7 }, () => ({
-        x: Math.random() * (W || 1200),
-        y: Math.random() * (H || 800),
-        r: rand(50, 120),
-        vy: rand(-0.22, -0.08),
-        vx: rand(-0.12, 0.12),
-        ph: rand(0, Math.PI * 2),
-        hue: Math.random() < 0.5 ? 'rgba(37, 99, 235, 0.09)' : 'rgba(56, 189, 248, 0.065)',
-      }));
-      const streaks = Array.from({ length: 4 }, () => ({
+      const streaks = Array.from({ length: 3 }, () => ({
         x: rand(0, W || 1200),
         y: rand(-H || -600, 0),
-        len: rand(70, 150),
-        speed: rand(2.2, 4.0),
-        alpha: rand(0.14, 0.34),
+        len: rand(70, 140),
+        speed: rand(3.2, 5.4),
+        alpha: rand(0.16, 0.32),
       }));
 
-      let px = 0, py = 0, raf = 0;
-      const frame = () => {
+      let raf = 0, lastFrame = 0;
+      const frame = now => {
         if (document.hidden) { raf = 0; return; }
-        px += (mouseNX * 18 - px) * 0.06;
-        py += (mouseNY * 14 - py) * 0.06;
+        raf = requestAnimationFrame(frame);
+        if (isScrolling || now - lastFrame < 33) return;
+        lastFrame = now;
+
         ctx.clearRect(0, 0, W, H);
 
-        // Soft drifting Midnight Blue bokeh orbs
-        for (const o of orbs) {
-          o.x += o.vx;
-          o.y += o.vy;
-          o.ph += 0.008;
-          if (o.y < -o.r) { o.y = H + o.r; o.x = Math.random() * W; }
-          if (o.x < -o.r) o.x = W + o.r;
-          if (o.x > W + o.r) o.x = -o.r;
-          const ox = o.x - px * 0.7;
-          const oy = o.y - py * 0.7;
-          const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, o.r);
-          g.addColorStop(0, o.hue);
-          g.addColorStop(1, 'rgba(8, 13, 24, 0)');
-          ctx.globalAlpha = 0.7 + 0.3 * Math.sin(o.ph);
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(ox, oy, o.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Twinkling depth-parallax stars
         for (const s of stars) {
           s.x += s.vx;
           s.y += s.vy;
@@ -748,40 +650,29 @@
           if (s.y < -10) { s.y = H + 10; s.x = Math.random() * W; }
           if (s.x < -10) s.x = W + 10;
           if (s.x > W + 10) s.x = -10;
-          const sx = s.x - px * s.z;
-          const sy = s.y - py * s.z;
-          const a = 0.22 + 0.56 * (0.5 + 0.5 * Math.sin(s.ph));
-          ctx.globalAlpha = a;
+          ctx.globalAlpha = 0.22 + 0.56 * (0.5 + 0.5 * Math.sin(s.ph));
           ctx.fillStyle = s.color;
-          ctx.beginPath();
-          ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillRect(s.x, s.y, s.r * 1.6, s.r * 1.6);
         }
 
-        // Sleek diagonal Midnight Blue / cyan light streaks
         ctx.lineCap = 'round';
+        ctx.lineWidth = 1.4;
         for (const st of streaks) {
           st.x -= st.speed * 0.65;
           st.y += st.speed;
           if (st.y - st.len > H || st.x + st.len < 0) {
             st.x = rand(W * 0.25, W * 1.25);
-            st.y = rand(-H * 0.6, -40);
-            st.len = rand(70, 150);
+            st.y = rand(-H * 0.5, -40);
+            st.len = rand(70, 140);
           }
-          const grad = ctx.createLinearGradient(st.x, st.y, st.x + st.len * 0.65, st.y - st.len);
-          grad.addColorStop(0, `rgba(56, 189, 248, ${st.alpha})`);
-          grad.addColorStop(0.45, `rgba(59, 130, 246, ${st.alpha * 0.45})`);
-          grad.addColorStop(1, 'rgba(23, 79, 165, 0)');
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = 1.4;
+          ctx.globalAlpha = st.alpha;
+          ctx.strokeStyle = '#38BDF8';
           ctx.beginPath();
           ctx.moveTo(st.x, st.y);
           ctx.lineTo(st.x + st.len * 0.65, st.y - st.len);
           ctx.stroke();
         }
         ctx.globalAlpha = 1;
-        raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
       document.addEventListener('visibilitychange', () => {
