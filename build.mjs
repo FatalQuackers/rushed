@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '47'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '48'; // bump to make browsers fetch fresh CSS/JS
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
 const dashConfigText = existsSync(join(src, 'dashboard', 'config.js'))
@@ -30,14 +30,14 @@ const BRANCH_CONFIG = [
     fallbackName: 'Toaster Productionz',
     fallbackOwner: 'FatalQuackers',
     displayOwner: 'FatalQuackers',
-    fallbackDesc: 'Roblox development group under RUSHED.',
+    fallbackDesc: 'One of the RUSHED dev groups.',
   },
   {
     id: '1054269862',
     url: 'https://www.roblox.com/communities/1054269862/To-have-Fun#!/about',
     fallbackName: 'To have Fun!!',
     fallbackOwner: 'SHARKDEV_ALT2',
-    fallbackDesc: 'Roblox development group under RUSHED.',
+    fallbackDesc: 'One of the RUSHED dev groups.',
   },
   {
     id: '947307338',
@@ -311,7 +311,7 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}" dat
       <div class="branch-subhead"><span>Public Games</span><span>${b.games.length} listed on Roblox</span></div>
       ${b.games.length
         ? `<div class="bgame-grid">\n${b.games.map(renderGameCard).join('\n')}\n</div>`
-        : `<p class="branch-empty">No public games published under ${esc(b.name)} yet — new releases will appear here automatically once public on Roblox.</p>`}
+        : `<p class="branch-empty">No public games in ${esc(b.name)} yet. They'll show up here once they're public on Roblox.</p>`}
     </div>
   </section>`).join('\n')}
 </div>`;
