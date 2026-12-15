@@ -11,16 +11,16 @@
 
   const themeBtn = qs('.theme-btn');
   const paintThemeBtn = () => {
-    const dark = root.getAttribute('data-theme') === 'dark';
-    themeBtn.setAttribute('aria-pressed', String(dark));
-    themeBtn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+    const light = root.getAttribute('data-theme') === 'light';
+    themeBtn.setAttribute('aria-pressed', String(!light));
+    themeBtn.setAttribute('aria-label', light ? 'Switch to Midnight Blue mode' : 'Switch to light mode');
   };
   if (themeBtn) {
     paintThemeBtn();
     themeBtn.addEventListener('click', () => {
-      const dark = root.getAttribute('data-theme') !== 'dark';
-      if (dark) root.setAttribute('data-theme', 'dark'); else root.removeAttribute('data-theme');
-      try { localStorage.setItem('rushed-theme', dark ? 'dark' : 'light'); } catch (e) {}
+      const toLight = root.getAttribute('data-theme') !== 'light';
+      if (toLight) root.setAttribute('data-theme', 'light'); else root.removeAttribute('data-theme');
+      try { localStorage.setItem('rushed-theme-v2', toLight ? 'light' : 'dark'); } catch (e) {}
       paintThemeBtn();
     });
   }

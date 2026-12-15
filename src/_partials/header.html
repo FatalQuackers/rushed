@@ -8,9 +8,16 @@
       var el = document.createElement('div');
       el.className = 'loader';
       el.setAttribute('aria-hidden', 'true');
-      el.innerHTML = '<div class="loader-mid"><span class="loader-mark"><b>R</b></span><span class="loader-word">RUSHED<i>.</i></span></div>' +
-        '<p class="loader-stats">12M visits &middot; 8.7K peak CCU</p>' +
-        '<div class="loader-foot"><div class="loader-bar"><span></span></div><b class="loader-num">0</b></div>';
+      el.innerHTML =
+        '<div class="loader-veil loader-veil-3"></div>' +
+        '<div class="loader-veil loader-veil-2"></div>' +
+        '<div class="loader-veil loader-veil-1"></div>' +
+        '<div class="loader-burst"></div>' +
+        '<div class="loader-inner">' +
+          '<div class="loader-mid"><span class="loader-mark"><b>R</b></span><span class="loader-word">RUSHED<i>.</i></span></div>' +
+          '<p class="loader-stats">12M visits &middot; 8.7K peak CCU</p>' +
+          '<div class="loader-foot"><div class="loader-bar"><span></span></div><b class="loader-num">0</b></div>' +
+        '</div>';
       document.body.prepend(el);
       document.documentElement.classList.add('is-loading');
       var bar = el.querySelector('.loader-bar span'), num = el.querySelector('.loader-num');
@@ -19,7 +26,7 @@
         if (done) return; done = true;
         el.classList.add('loader-out');
         document.documentElement.classList.remove('is-loading');
-        setTimeout(function () { el.remove(); }, 800);
+        setTimeout(function () { el.remove(); }, 1150);
       }
       function tick(now) {
         var t = now - start;

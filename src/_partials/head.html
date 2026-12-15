@@ -1,6 +1,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f34b3f">
+  <meta name="theme-color" content="#080D18">
   <meta name="description" content="{{desc}}">
   <meta property="og:title" content="{{title}}">
   <meta property="og:description" content="{{desc}}">
@@ -18,12 +18,11 @@
   <meta name="twitter:image" content="https://fatalquackers.github.io/rushed/banner-share.jpg">
   <title>{{title}}</title>
   <script>
-    // Pick light or dark before the page paints (saved choice, else the device setting)
+    // Midnight Blue is the default look; honour light mode only if the visitor explicitly switched.
     (function () {
       try {
-        var saved = localStorage.getItem('rushed-theme');
-        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        var saved = localStorage.getItem('rushed-theme-v2');
+        if (saved === 'light') document.documentElement.setAttribute('data-theme', 'light');
       } catch (e) {}
     })();
   </script>
