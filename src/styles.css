@@ -1261,22 +1261,36 @@ html.is-loading { overflow: hidden; }
 :root:not([data-theme="light"]) .theme-moon { opacity: 0; transform: scale(.4) rotate(90deg); }
 :root:not([data-theme="light"]) .theme-sun { opacity: 1; transform: none; }
 
-/* Atmospheric Midnight Blue gradient + faceted diagonal light beams */
+/* Atmospheric Midnight Blue faceted geometric backdrop (#080D18 -> #10264B -> #174FA5) */
 body {
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(62% 48% at 88% 8%, rgba(23, 79, 165, 0.56) 0%, rgba(16, 38, 75, 0.24) 44%, transparent 74%),
-    radial-gradient(50% 42% at 10% 34%, rgba(16, 38, 75, 0.48) 0%, transparent 70%),
-    linear-gradient(125deg, transparent 22%, rgba(23, 79, 165, 0.16) 44%, rgba(59, 130, 246, 0.08) 52%, transparent 66%),
-    linear-gradient(180deg, #080D18 0%, #0B1933 45%, #080D18 100%);
-  background-attachment: fixed;
+  background: #080D18;
   color: var(--text);
 }
 :root[data-theme="light"] body {
-  background-image:
-    radial-gradient(60% 42% at 86% 6%, rgba(23, 79, 165, 0.14) 0%, transparent 70%),
-    linear-gradient(180deg, #F5F9FF 0%, #EAF2FC 100%);
+  background: linear-gradient(180deg, #F5F9FF 0%, #EAF2FC 100%);
 }
+.mb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background: #080D18;
+}
+.mb-shards {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  display: block;
+  animation: mb-drift 22s ease-in-out infinite alternate;
+}
+@keyframes mb-drift {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-1.4%, -1%, 0) scale(1.03); }
+}
+:root[data-theme="light"] .mb-backdrop { opacity: 0.12; filter: saturate(1.2); }
+main, .footer { position: relative; z-index: 1; }
 ::selection { color: #fff; background: var(--mb-accent); }
 .progress span { background: linear-gradient(90deg, var(--mb-2), var(--mb-bright), var(--mb-cyan)); box-shadow: 0 0 14px rgba(56, 189, 248, .65); }
 
@@ -1360,20 +1374,18 @@ body {
   border-radius: 11px !important;
 }
 
-/* Hero section: deep Midnight Blue -> Royal Blue diagonal glow */
+/* Hero section: transparent so the faceted Midnight Blue geometric backdrop shines through */
 .rhero {
   position: relative;
   overflow: hidden;
   padding: 118px var(--pad-x) 76px;
-  border-bottom: 1px solid var(--line);
-  background:
-    radial-gradient(58% 72% at 86% 24%, rgba(23, 79, 165, 0.52) 0%, rgba(16, 38, 75, 0.22) 52%, transparent 78%),
-    linear-gradient(132deg, rgba(8, 13, 24, 0.92) 0%, rgba(16, 38, 75, 0.56) 58%, rgba(23, 79, 165, 0.34) 100%);
+  border-bottom: 1px solid rgba(96, 165, 250, 0.14);
+  background: transparent;
 }
 :root[data-theme="light"] .rhero {
   background:
     radial-gradient(58% 72% at 88% 18%, rgba(23, 79, 165, 0.14) 0%, transparent 72%),
-    linear-gradient(135deg, #F8FBFF 0%, #E7F0FD 100%);
+    linear-gradient(135deg, rgba(248, 251, 255, 0.88) 0%, rgba(231, 240, 253, 0.88) 100%);
 }
 .rhero h1 {
   font: 800 clamp(38px, 4.8vw, 64px)/1.05 var(--f-body);
@@ -1539,26 +1551,28 @@ body {
 /* Branches, About, Team & Contact subpage polish */
 .rpage-head {
   padding-top: 124px;
-  background: radial-gradient(60% 80% at 86% 10%, rgba(23, 79, 165, 0.34), transparent 72%);
+  background: transparent;
 }
 .rpage-head h1 { font: 800 clamp(34px, 4.4vw, 54px)/1.06 var(--f-body); letter-spacing: -.03em; }
 .branch-card, .rband, .rgrid-2 .rcard, .side-card {
-  background: rgba(10, 21, 42, 0.82);
+  background: rgba(9, 19, 38, 0.72);
   border: 1px solid rgba(96, 165, 250, 0.2);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 :root[data-theme="light"] .branch-card,
 :root[data-theme="light"] .rband,
 :root[data-theme="light"] .rgrid-2 .rcard,
-:root[data-theme="light"] .side-card { background: #fff; }
+:root[data-theme="light"] .side-card { background: rgba(255, 255, 255, 0.9); }
 .rband {
-  background: linear-gradient(135deg, rgba(16, 38, 75, 0.72), rgba(23, 79, 165, 0.34));
-  border-color: rgba(96, 165, 250, 0.3);
+  background: linear-gradient(135deg, rgba(16, 38, 75, 0.62), rgba(23, 79, 165, 0.32));
+  border-color: rgba(96, 165, 250, 0.32);
 }
 .rband h2 { font: 800 clamp(22px, 2.5vw, 30px)/1.15 var(--f-body); letter-spacing: -.02em; }
 .branch-tag { color: var(--mb-sky); }
 .rsec-dark {
-  background: linear-gradient(180deg, rgba(8, 13, 24, 0.72) 0%, rgba(16, 38, 75, 0.48) 50%, rgba(8, 13, 24, 0.85) 100%);
+  background: rgba(8, 13, 24, 0.42);
+  backdrop-filter: blur(4px);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }

@@ -45,6 +45,75 @@
     })();
   </script>
   <a class="skip" href="#main">Skip to content</a>
+  <div class="mb-backdrop" aria-hidden="true">
+    <svg class="mb-shards" viewBox="0 0 1440 1024" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="mb-base" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#070C17"/>
+          <stop offset="52%" stop-color="#0B1830"/>
+          <stop offset="100%" stop-color="#080D18"/>
+        </linearGradient>
+        <linearGradient id="mb-shard-tr" x1="1" y1="0" x2="0.15" y2="0.85">
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.85"/>
+          <stop offset="35%" stop-color="#174FA5" stop-opacity="0.72"/>
+          <stop offset="72%" stop-color="#10264B" stop-opacity="0.45"/>
+          <stop offset="100%" stop-color="#080D18" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="mb-shard-mid" x1="0.9" y1="0.1" x2="0.1" y2="0.95">
+          <stop offset="0%" stop-color="#174FA5" stop-opacity="0.62"/>
+          <stop offset="50%" stop-color="#10264B" stop-opacity="0.5"/>
+          <stop offset="100%" stop-color="#080D18" stop-opacity="0.1"/>
+        </linearGradient>
+        <linearGradient id="mb-shard-low" x1="1" y1="0.2" x2="0" y2="0.9">
+          <stop offset="0%" stop-color="#1E5CC4" stop-opacity="0.72"/>
+          <stop offset="48%" stop-color="#10264B" stop-opacity="0.48"/>
+          <stop offset="100%" stop-color="#080D18" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="mb-shard-left" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#174FA5" stop-opacity="0.38"/>
+          <stop offset="55%" stop-color="#10264B" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#080D18" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="mb-dark-fold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#060B15" stop-opacity="0.88"/>
+          <stop offset="100%" stop-color="#0C1C38" stop-opacity="0.35"/>
+        </linearGradient>
+        <linearGradient id="mb-edge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.5"/>
+          <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#174FA5" stop-opacity="0"/>
+        </linearGradient>
+        <radialGradient id="mb-aura-1" cx="86%" cy="18%" r="48%">
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.52"/>
+          <stop offset="45%" stop-color="#174FA5" stop-opacity="0.24"/>
+          <stop offset="100%" stop-color="#080D18" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="mb-aura-2" cx="76%" cy="74%" r="46%">
+          <stop offset="0%" stop-color="#174FA5" stop-opacity="0.46"/>
+          <stop offset="55%" stop-color="#10264B" stop-opacity="0.2"/>
+          <stop offset="100%" stop-color="#080D18" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="1440" height="1024" fill="url(#mb-base)"/>
+      <!-- Ambient royal blue auras -->
+      <rect width="1440" height="1024" fill="url(#mb-aura-1)"/>
+      <rect width="1440" height="1024" fill="url(#mb-aura-2)"/>
+      <!-- Layered 3D geometric Midnight Blue diagonal planes (matching mockup) -->
+      <polygon points="820,0 1440,0 1440,560 540,420" fill="url(#mb-shard-tr)"/>
+      <polygon points="1040,0 1440,0 1440,720 790,520" fill="url(#mb-shard-mid)"/>
+      <polygon points="1180,140 1440,0 1440,860 980,680" fill="url(#mb-dark-fold)"/>
+      <polygon points="0,120 520,0 260,640 0,520" fill="url(#mb-shard-left)"/>
+      <polygon points="480,580 1440,420 1440,940 300,1024" fill="url(#mb-shard-low)"/>
+      <polygon points="0,680 760,560 520,1024 0,1024" fill="url(#mb-dark-fold)"/>
+      <polygon points="880,620 1440,500 1440,1024 680,1024" fill="url(#mb-shard-mid)" opacity="0.65"/>
+      <!-- Crisp luminous diagonal facet ridges -->
+      <line x1="820" y1="0" x2="540" y2="420" stroke="url(#mb-edge)" stroke-width="1.5"/>
+      <line x1="1040" y1="0" x2="790" y2="520" stroke="url(#mb-edge)" stroke-width="1.2"/>
+      <line x1="1440" y1="0" x2="980" y2="680" stroke="url(#mb-edge)" stroke-width="1.4"/>
+      <line x1="1440" y1="420" x2="300" y2="1024" stroke="url(#mb-edge)" stroke-width="1.5"/>
+      <line x1="520" y1="0" x2="260" y2="640" stroke="url(#mb-edge)" stroke-width="1"/>
+    </svg>
+  </div>
   <div class="progress" aria-hidden="true"><span></span></div>
 
   <header class="header" id="top">
