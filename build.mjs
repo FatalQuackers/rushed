@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '50'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '51'; // bump to make browsers fetch fresh CSS/JS
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
 const dashConfigText = existsSync(join(src, 'dashboard', 'config.js'))
@@ -388,9 +388,13 @@ const parts = {
 const attrs = text => Object.fromEntries([...text.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
 
-function renderPage(html, depth) {
+// The site's public address. Link previews (Discord etc.) always show this clean address for each page.
+const SITE_URL = 'https://fatalquackers.github.io/rushed/';
+
+function renderPage(html, depth, rel = 'index.html') {
   const rootPath = depth === 0 ? '' : '../'.repeat(depth);
-  const base = { root: rootPath, v: VERSION };
+  const pagePath = rel.split(sep).slice(0, -1).join('/');
+  const base = { root: rootPath, v: VERSION, url: SITE_URL + (pagePath ? pagePath + '/' : '') };
   let out = html.replace(/<!--\s*@(header|head|footer|team|branches|hero_branches|branch_games|studio_stats)\b([^>]*?)-->/g, (m, name, rest) => {
     const a = attrs(rest);
     let piece = fill(parts[name], { ...base, ...a });
@@ -414,7 +418,7 @@ function walk(dir) {
     if (statSync(from).isDirectory()) { mkdirSync(to, { recursive: true }); walk(from); continue; }
     if (name.endsWith('.html')) {
       const depth = rel.split(sep).length - 1;
-      writeFileSync(to, renderPage(readFileSync(from, 'utf8'), depth));
+      writeFileSync(to, renderPage(readFileSync(from, 'utf8'), depth, rel));
     } else {
       copyFileSync(from, to);
     }
