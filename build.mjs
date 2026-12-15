@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '53'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '54'; // bump to make browsers fetch fresh CSS/JS
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
 const dashConfigText = existsSync(join(src, 'dashboard', 'config.js'))
@@ -19,8 +19,10 @@ const SUPABASE_URL = (dashConfigText.match(/supabaseUrl\s*:\s*['"]([^'"]+)['"]/)
 const SUPABASE_ANON_KEY = (dashConfigText.match(/supabaseAnonKey\s*:\s*['"]([^'"]+)['"]/) || [])[1] || '';
 
 const FOUNDERS = [
-  { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
-  { username: 'FatalQuackers', robloxUsername: 'kianmeister', role: 'Founder', branch: 'Toaster Productionz', fallbackUrl: 'https://www.roblox.com/users/489642564/profile' },
+  { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', color: 'red',
+    bio: 'Co-runs RUSHED and leads To have Fun!!, one of our dev groups.', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
+  { username: 'FatalQuackers', robloxUsername: 'kianmeister', role: 'Founder', branch: 'Toaster Productionz', color: 'purple',
+    bio: 'Co-runs RUSHED and leads Toaster Productionz, the group behind Sunkun.', fallbackUrl: 'https://www.roblox.com/users/489642564/profile' },
 ];
 
 const BRANCH_CONFIG = [
@@ -91,7 +93,7 @@ async function fetchJson(url, opts = {}) {
 }
 
 async function loadFoundersData() {
-  const list = FOUNDERS.map(f => ({ ...f, userId: null, displayName: f.username, avatarUrl: null, profileUrl: f.fallbackUrl }));
+  const list = FOUNDERS.map(f => ({ ...f, userId: null, displayName: f.username, avatarUrl: null, bodyUrl: null, profileUrl: f.fallbackUrl }));
   try {
     const res = await fetchJson('https://users.roblox.com/v1/usernames/users', {
       method: 'POST',
@@ -114,6 +116,12 @@ async function loadFoundersData() {
       const avMap = new Map((av.data || []).map(x => [String(x.targetId), x.imageUrl]));
       for (const f of list) {
         if (f.userId && avMap.get(f.userId)) f.avatarUrl = avMap.get(f.userId);
+      }
+      // Full-body avatar for the big founder cards
+      const body = await fetchJson(`https://thumbnails.roblox.com/v1/users/avatar?userIds=${ids.join(',')}&size=720x720&format=Png&isCircular=false`).catch(() => ({ data: [] }));
+      const bodyMap = new Map((body.data || []).filter(x => x.state === 'Completed').map(x => [String(x.targetId), x.imageUrl]));
+      for (const f of list) {
+        if (f.userId && bodyMap.get(f.userId)) f.bodyUrl = bodyMap.get(f.userId);
       }
     }
   } catch (err) {
@@ -250,18 +258,21 @@ async function loadBranchesData() {
 }
 
 function renderTeamHtml(founders) {
-  return `<div class="founders-grid">
-${founders.map(f => `  <article class="founder-card">
-    <a class="founder-media" href="${esc(f.profileUrl)}" target="_blank" rel="noopener noreferrer" aria-label="View ${esc(f.username)} on Roblox">
-      ${f.avatarUrl ? `<img src="${esc(f.avatarUrl)}" alt="${esc(f.username)} Roblox avatar" loading="lazy">` : `<span class="founder-initial">${esc(f.username.charAt(0).toUpperCase())}</span>`}
-    </a>
-    <div class="founder-body">
-      <span class="founder-role">${esc(f.role)}</span>
+  return `<div class="fcards">
+${founders.map(f => {
+    const pic = f.bodyUrl || f.avatarUrl;
+    return `  <article class="fcard fcard-${esc(f.color || 'red')}">
+    <div class="fcard-text">
+      <span class="fcard-role">${esc(f.role)}</span>
       <h3>${esc(f.username)}</h3>
-      <p class="founder-meta">Leads ${esc(f.branch)}</p>
-      <a class="text-link" href="${esc(f.profileUrl)}" target="_blank" rel="noopener noreferrer">Roblox profile</a>
+      <p class="fcard-meta">Leads ${esc(f.branch)}</p>
+      ${f.bio ? `<p class="fcard-bio">${esc(f.bio)}</p>` : ''}
     </div>
-  </article>`).join('\n')}
+    ${pic ? `<img class="fcard-pose${f.bodyUrl ? '' : ' is-bust'}" src="${esc(pic)}" alt="${esc(f.username)}'s Roblox avatar" loading="lazy" decoding="async">`
+          : `<span class="fcard-initial" aria-hidden="true">${esc(f.username.charAt(0).toUpperCase())}</span>`}
+    <a class="fcard-go" href="${esc(f.profileUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(f.username)} on Roblox"><span aria-hidden="true">→</span></a>
+  </article>`;
+  }).join('\n')}
 </div>`;
 }
 

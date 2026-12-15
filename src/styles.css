@@ -1154,3 +1154,49 @@ html.is-loading { overflow: hidden; }
 @keyframes loader-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes loader-tilt { from { transform: rotate(-7deg); } to { transform: rotate(5deg); } }
 @media (max-width: 560px) { .loader { padding-bottom: 28px; } .loader-mark { width: 48px; height: 48px; } .loader-mark b { font-size: 30px; } .loader-mid { gap: 12px; } }
+
+/* ==========================================================
+   Founder cards: big full-body avatars on a coloured card
+   ========================================================== */
+#team .rsec-head h2 { font-size: clamp(44px, 6.4vw, 92px); line-height: .95; letter-spacing: -.03em; text-transform: uppercase; color: #fff; text-shadow: 4px 4px 0 var(--red), 8px 8px 0 rgba(243,75,63,.35); }
+.fcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.fcard { --c1: #f34b3f; --c2: #7a1f1a; --edge: rgba(255,120,110,.55); --cut: 28px;
+  position: relative; isolation: isolate; overflow: hidden; min-height: 380px; padding: 30px; display: flex; align-items: flex-end;
+  color: #fff; border: 1px solid var(--edge);
+  background: radial-gradient(85% 110% at 78% 85%, var(--c1), var(--c2) 52%, #161214 90%);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
+.fcard::after { content: ''; position: absolute; top: 0; right: 0; width: var(--cut); height: var(--cut); z-index: 3; pointer-events: none;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--edge) calc(50% - 1px), var(--edge) calc(50% + .6px), transparent calc(50% + .6px)); }
+.fcard::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(rgba(255,255,255,.22) 1px, transparent 1.4px); background-size: 18px 18px;
+  -webkit-mask-image: linear-gradient(110deg, #000, transparent 60%); mask-image: linear-gradient(110deg, #000, transparent 60%); }
+.fcard-purple { --c1: #8b6cf7; --c2: #34207a; --edge: rgba(170,150,255,.5); }
+.fcard-text { position: relative; z-index: 2; max-width: 55%; }
+.fcard-role { display: inline-block; margin-bottom: 10px; padding: 5px 10px; background: var(--yellow); color: var(--ink); font: 700 13px var(--f-body);
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px)); }
+.fcard h3 { margin: 0 0 6px; font: clamp(24px, 2.6vw, 36px)/1.02 var(--f-display); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.fcard-meta { margin: 0 0 10px; font: 600 15px var(--f-body); color: rgba(255,255,255,.85); }
+.fcard-bio { margin: 0; font-size: 14.5px; line-height: 1.55; color: rgba(255,255,255,.72); }
+.fcard-pose { position: absolute; z-index: 1; right: -4%; bottom: -6%; width: auto; height: 108%; max-width: 62%; object-fit: contain; object-position: bottom right;
+  filter: drop-shadow(0 18px 24px rgba(0,0,0,.45)); transition: transform .45s cubic-bezier(.2,.8,.2,1); transform-origin: bottom center; }
+.fcard-pose.is-bust { height: 80%; bottom: 0; }
+.fcard:hover .fcard-pose { transform: scale(1.05) rotate(-2deg); }
+.fcard-initial { position: absolute; z-index: 1; right: 30px; bottom: 10px; font: 260px/1 var(--f-display); color: rgba(255,255,255,.12); }
+.fcard-go { position: absolute; z-index: 4; top: 22px; right: 40px; width: 46px; height: 46px; display: grid; place-items: center; background: rgba(0,0,0,.35); color: #fff;
+  text-decoration: none; font: 700 22px/1 var(--f-body); border: 1px solid rgba(255,255,255,.3); transition: background .2s, color .2s, transform .2s;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px)); }
+.fcard-go::after { content: ''; position: absolute; inset: 0; }
+.fcard-go:hover, .fcard-go:focus-visible { background: var(--yellow); color: var(--ink); }
+.fcard-go:hover span { display: inline-block; transform: translateX(3px); }
+.fcard:has(.fcard-go:hover) .fcard-pose { transform: scale(1.05) rotate(-2deg); }
+@media (max-width: 900px) { .fcards { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .fcard { min-height: 440px; padding: 22px; align-items: flex-start; }
+  .fcard-text { max-width: 100%; }
+  .fcard-pose { height: 62%; max-width: 80%; right: 50%; transform: translateX(50%); bottom: -3%; transform-origin: bottom center; }
+  .fcard:hover .fcard-pose { transform: translateX(50%) scale(1.04); }
+  .fcard-go { top: auto; bottom: 18px; right: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .fcard-pose { transition: none; } }
+.fcard h3 { font-size: clamp(22px, 2.2vw, 32px); overflow-wrap: normal; word-break: keep-all; white-space: nowrap; }
+@media (max-width: 380px) { .fcard h3 { white-space: normal; overflow-wrap: anywhere; } }
