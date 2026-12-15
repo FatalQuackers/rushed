@@ -1079,3 +1079,55 @@ body[data-page="home"] .theme-btn { display: none; }
 
 /* No pulsing "live" dots */
 .live-dot { animation: none; box-shadow: none; }
+
+/* ==========================================================
+   RUSHED corners: angled cuts instead of round corners
+   (same idea as the tilted R logo box).
+   Panels: top-right corner cut. Buttons: top-right + bottom-left cut.
+   The ::after / ::before lines redraw the border along the cut.
+   ========================================================== */
+.hero-panel, .studio-stats, .bgame-card, .branch-card, .rband, .founder-card, .side-card, .branch-empty,
+.rgrid-2 .rcard {
+  --cut: 20px; --edge: var(--line);
+  position: relative; border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+.hero-panel::after, .studio-stats::after, .bgame-card::after, .branch-card::after, .rband::after, .founder-card::after, .side-card::after, .branch-empty::after,
+.rgrid-2 .rcard::after {
+  content: ''; position: absolute; top: 0; right: 0; width: var(--cut); height: var(--cut); pointer-events: none; z-index: 2;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--edge) calc(50% - 1px), var(--edge) calc(50% + .6px), transparent calc(50% + .6px));
+}
+.hero-panel, .studio-stats { --edge: var(--line-strong); }
+.studio-stats { --edge: var(--line); }
+.founder-card { --edge: rgba(255,255,255,.12); }
+.branch-card, .rband { --cut: 28px; }
+.bgame-card, .branch-empty { --cut: 16px; }
+.branch-empty { --edge: var(--line-strong); }
+.side-card { --edge: var(--line-strong); }
+.side-card-ink { --edge: transparent; }
+
+/* Buttons */
+.btn-solid, .btn-outline, .nav .nav-cta {
+  --cut: 9px; --edge: var(--line-strong);
+  position: relative; border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+.btn-outline::before, .btn-outline::after {
+  content: ''; position: absolute; width: var(--cut); height: var(--cut); pointer-events: none;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--edge) calc(50% - 1px), var(--edge) calc(50% + .6px), transparent calc(50% + .6px));
+}
+.btn-outline::before { top: -1px; right: -1px; }
+.btn-outline::after { bottom: -1px; left: -1px; }
+.btn-outline:hover { --edge: var(--text); }
+
+/* Small square images / icons: one small cut, bottom-right */
+.hb-init, .hero-branch-row img, .branch-icon, .founder-media, .bgame-thumb img {
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+.bgame-thumb img { clip-path: none; }
+.hero-branch-row > .hb-init { margin-left: 0; color: var(--text-muted); }
+.side-card .rtag { display: block; }
+.side-card-ink .rtag { color: var(--yellow); }
+.talk-form label { font: 600 14px var(--f-body); letter-spacing: 0; text-transform: none; color: var(--text); }
+.talk-form label small { font: 400 13px var(--f-body); color: var(--text-muted); text-transform: none; letter-spacing: 0; }
