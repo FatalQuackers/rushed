@@ -488,7 +488,7 @@
       const openTicketsCount = dTickets.filter(t => t.status === 'open').length + dFormSubs.filter(s => s.status === 'pending').length;
       const bTkt = $('#badge-tickets');
       if (bTkt) { bTkt.textContent = openTicketsCount; bTkt.hidden = !(isStaff() && openTicketsCount); }
-      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderSiteGames(); renderActivity(); renderAccount(); renderIncome();
+      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderSiteGames(); renderSiteGroups(); renderActivity(); renderAccount(); renderIncome();
       if (isOwner()) renderSettings();
     }
 
@@ -2586,6 +2586,101 @@ grant insert, update, delete on public.site_games to authenticated;`;
         );
       }));
       empty.hidden = siteGames.length > 0;
+    }
+
+    /* ---------- Website Groups (Founder-only; shown as branches on the public site) ---------- */
+    let siteGroups = [], siteGroupsErr = null, sgrBound = false;
+    const groupIdFrom = v => {
+      const t = String(v || '').trim();
+      const m = t.match(/(?:communities|groups)\/(\d{3,})/i) || t.match(/^(\d{3,})$/);
+      return m ? m[1] : null;
+    };
+    async function fetchRobloxGroupForSite(gid) {
+      const [info, icon, games] = await Promise.all([
+        fetch(`https://groups.roproxy.com/v1/groups/${encodeURIComponent(gid)}`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`https://thumbnails.roproxy.com/v1/groups/icons?groupIds=${encodeURIComponent(gid)}&size=150x150&format=Png&isCircular=false`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`https://games.roproxy.com/v2/groups/${encodeURIComponent(gid)}/games?accessFilter=Public&limit=50`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      if (!info || !info.id) throw new Error('Could not find that Roblox group. Check the link or ID.');
+      return {
+        group_id: Number(info.id),
+        name: info.name || `Group ${info.id}`,
+        url: `https://www.roblox.com/communities/${info.id}`,
+        icon_url: icon?.data?.[0]?.imageUrl || null,
+        members: info.memberCount,
+        robloxOwner: info.owner ? info.owner.username : null,
+        games: (games?.data || []).length,
+      };
+    }
+    async function loadSiteGroups() {
+      const r = await sb.from('site_groups').select('*').order('created_at', { ascending: true });
+      siteGroupsErr = r.error ? r.error.message : null;
+      siteGroups = r.error ? [] : r.data;
+    }
+    function bindSiteGroups() {
+      if (sgrBound) return;
+      sgrBound = true;
+      const form = $('#sgr-form');
+      if (!form) return;
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        if (!isFounder()) return;
+        const note = $('#sgr-note');
+        const gid = groupIdFrom(form.link.value);
+        if (!gid) return say(note, 'Paste a Roblox group link (roblox.com/communities/…) or the numeric Group ID.', true);
+        busy($('button[type=submit]', form), async () => {
+          try {
+            say(note, 'Looking up the group on Roblox…');
+            const info = await fetchRobloxGroupForSite(gid);
+            const row = { group_id: info.group_id, name: info.name, url: info.url, icon_url: info.icon_url,
+              owner: form.owner.value.trim() || null, description: form.description.value.trim() || null };
+            const { error } = await sb.from('site_groups').upsert(row, { onConflict: 'group_id' });
+            if (error) return say(note, friendly(error), true);
+            form.reset();
+            say(note, `Added "${info.name}" (${info.games} public ${info.games === 1 ? 'game' : 'games'}). It shows on the website within 10 minutes.`);
+            toast(`Added "${info.name}" to the website.`);
+            await loadSiteGroups(); paintSiteGroups();
+          } catch (err) {
+            say(note, err?.message || 'Could not add that group. Check the link and try again.', true);
+          }
+        });
+      });
+    }
+    function paintSiteGroups() {
+      const list = $('#sgr-list'), empty = $('#sgr-empty'), count = $('#sgr-count');
+      if (!list) return;
+      if (siteGroupsErr) {
+        count.textContent = 'Setup required';
+        list.replaceChildren(el('p', { class: 'note err' }, `The site_groups table isn't set up in Supabase yet (${siteGroupsErr}). Run supabase/setup.sql in Supabase → SQL Editor.`));
+        empty.hidden = true;
+        return;
+      }
+      count.textContent = `${siteGroups.length} ${siteGroups.length === 1 ? 'group' : 'groups'}`;
+      list.replaceChildren(...siteGroups.map(g => {
+        const href = /^https:\/\//i.test(g.url || '') ? g.url : `https://www.roblox.com/communities/${g.group_id}`;
+        return el('article', { class: 'sub approved' },
+          el('div', { class: 'sub-top' }, pill('approved', 'Branch'), el('span', {}, `Group #${g.group_id}`)),
+          el('div', { style: 'display:flex;gap:12px;align-items:center;margin:8px 0' },
+            /^https:\/\//i.test(g.icon_url || '') ? el('img', { src: g.icon_url, alt: '', loading: 'lazy', style: 'width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none' }) : '',
+            el('div', {}, el('h3', { style: 'margin:0' }, g.name), el('p', { class: 'hint', style: 'margin:2px 0 0' }, g.owner ? `Lead: @${g.owner}` : 'Lead: group owner'))),
+          g.description ? el('p', { class: 'hint' }, g.description) : '',
+          el('div', { class: 'row-btns' },
+            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON ROBLOX ↗'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async () => {
+              if (!confirm(`Remove "${g.name}" from the website? Its games will disappear from the site too. You can add it back any time.`)) return;
+              const { error } = await sb.from('site_groups').delete().eq('id', g.id);
+              if (error) return toast(friendly(error), true);
+              toast(`Removed "${g.name}". It leaves the website within 10 minutes.`);
+              await loadSiteGroups(); paintSiteGroups();
+            } }, 'REMOVE FROM WEBSITE')));
+      }));
+      empty.hidden = siteGroups.length > 0;
+    }
+    async function renderSiteGroups() {
+      if (!isFounder()) return;
+      bindSiteGroups();
+      await loadSiteGroups();
+      paintSiteGroups();
     }
 
     /* ---------- account ---------- */

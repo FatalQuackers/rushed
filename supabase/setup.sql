@@ -1278,10 +1278,49 @@ revoke all on public.site_games from anon, authenticated;
 grant select on public.site_games to anon, authenticated;
 grant insert, update, delete on public.site_games to authenticated;
 
+-- ---------- Founder-only Website Groups (public read, founder write) -----
+-- The Roblox groups shown as RUSHED branches on the public website.
+-- The website rebuilds every 10 minutes and picks up changes then.
+create table if not exists public.site_groups (
+  id          bigint generated always as identity primary key,
+  group_id    bigint not null unique,
+  name        text not null,
+  owner       text,          -- shown as the group's lead; empty = the Roblox group owner
+  description text,          -- shown on the website; empty = the Roblox group description
+  url         text not null,
+  icon_url    text,
+  added_by    uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+create index if not exists site_groups_created_idx on public.site_groups (created_at);
+
+alter table public.site_groups enable row level security;
+drop policy if exists "anyone reads site groups" on public.site_groups;
+drop policy if exists "founders manage site groups" on public.site_groups;
+create policy "anyone reads site groups" on public.site_groups
+  for select to anon, authenticated using (true);
+create policy "founders manage site groups" on public.site_groups
+  for all to authenticated using (public.is_founder()) with check (public.is_founder());
+
+revoke all on public.site_groups from anon, authenticated;
+grant select on public.site_groups to anon, authenticated;
+grant insert, update, delete on public.site_groups to authenticated;
+
+-- The groups that were built into the website before (added once, only if the table is empty).
+insert into public.site_groups (group_id, name, url, owner, created_at, added_by)
+select v.group_id, v.name, v.url, v.owner, v.created_at, null
+  from (values
+    (35022311::bigint,   'Toaster Productionz', 'https://www.roblox.com/communities/35022311/Toaster-Productionz', 'FatalQuackers', '2026-01-01 00:00:01+00'::timestamptz),
+    (1054269862::bigint, 'To have Fun!!',       'https://www.roblox.com/communities/1054269862/To-have-Fun',      null,            '2026-01-01 00:00:02+00'::timestamptz),
+    (947307338::bigint,  'Mine Ccu',            'https://www.roblox.com/communities/947307338/Mine-Ccu',          null,            '2026-01-01 00:00:03+00'::timestamptz),
+    (336287683::bigint,  'GG Community!',       'https://www.roblox.com/communities/336287683/GG-Community',      null,            '2026-01-01 00:00:04+00'::timestamptz)
+  ) as v(group_id, name, url, owner, created_at)
+ where not exists (select 1 from public.site_groups);
+
 do $$
 declare tbl text;
 begin
-  foreach tbl in array array['profiles','discord_ticket_actions','discord_forms','discord_form_submissions','discord_bot_messages','site_games'] loop
+  foreach tbl in array array['profiles','discord_ticket_actions','discord_forms','discord_form_submissions','discord_bot_messages','site_games','site_groups'] loop
     if not exists (
       select 1 from pg_publication_tables
        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = tbl

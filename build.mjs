@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '55'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '56'; // bump to make browsers fetch fresh CSS/JS
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
 const dashConfigText = existsSync(join(src, 'dashboard', 'config.js'))
@@ -222,15 +222,45 @@ async function loadExtraGames() {
   return out;
 }
 
+// Groups come from the dashboard (Supabase site_groups). BRANCH_CONFIG is only used if that can't be reached,
+// and for each group's fallback text.
+async function loadBranchConfig() {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return BRANCH_CONFIG;
+  try {
+    const rows = await fetchJson(
+      `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/site_groups?select=group_id,name,owner,description,url&order=created_at.asc`,
+      { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+    );
+    if (!Array.isArray(rows)) throw new Error('unexpected answer');
+    return rows.map(r => {
+      const id = String(r.group_id);
+      const known = BRANCH_CONFIG.find(b => b.id === id) || {};
+      const desc = (r.description || '').trim();
+      return {
+        id,
+        url: /^https:\/\/www\.roblox\.com\//.test(r.url || '') ? r.url : `https://www.roblox.com/communities/${id}`,
+        fallbackName: r.name || known.fallbackName || `Group ${id}`,
+        fallbackOwner: r.owner || known.fallbackOwner || '',
+        displayOwner: (r.owner || '').trim() || undefined,
+        fallbackDesc: known.fallbackDesc || 'One of the RUSHED dev groups.',
+        fixedDesc: desc || undefined,
+      };
+    });
+  } catch (err) {
+    console.warn('[build] Could not load site_groups, using the built-in group list:', err.message);
+    return BRANCH_CONFIG;
+  }
+}
+
 async function loadBranchesData() {
   const out = [];
-  for (const cfg of BRANCH_CONFIG) {
+  for (const cfg of await loadBranchConfig()) {
     const branch = {
       id: cfg.id,
       url: cfg.url,
       name: cfg.fallbackName,
       owner: cfg.fallbackOwner,
-      description: cfg.fallbackDesc,
+      description: cfg.fixedDesc || cfg.fallbackDesc,
       members: null,
       iconUrl: null,
       games: [],
@@ -244,7 +274,7 @@ async function loadBranchesData() {
       if (g?.name) branch.name = g.name;
       if (cfg.displayOwner) branch.owner = cfg.displayOwner;
       else if (g?.owner?.username) branch.owner = g.owner.username;
-      if (g?.description && g.description.trim()) branch.description = g.description.trim();
+      if (!cfg.fixedDesc && g?.description && g.description.trim()) branch.description = g.description.trim();
       if (typeof g?.memberCount === 'number') branch.members = g.memberCount;
       branch.iconUrl = ic?.data?.[0]?.imageUrl || null;
 
