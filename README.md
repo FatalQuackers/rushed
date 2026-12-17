@@ -93,6 +93,6 @@ Set `GAME_BOT_TOKEN` in `.env` and the Soulforge bot starts alongside the RUSHED
 
 - `/vc-setup [category] [channel] [start_locked]` — Create the "join to create" voice channel (Manage Server only)
 - `/vc-disable` — Turn it off
-- `/vc-panel` — Post the panels again in your private VC
+- `/vc-panel` — Post the control panel again in your private VC
 
-Joining the lobby channel makes a private VC. Its chat gets a **VC Settings** panel (lock, hide, rename, limit, invite, transfer, claim, delete) and a **Kick & Ban** panel. The VC deletes itself when everyone leaves.
+Joining the lobby channel makes a private VC. Its chat gets a panel with two dropdowns: **VC Settings** (rename, limit, transfer, claim, delete) and **Permissions** (lock, hide, invite, kick, ban, unban). The VC deletes itself when everyone leaves.

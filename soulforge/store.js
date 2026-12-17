@@ -21,7 +21,7 @@ function load() {
 }
 
 // guilds[guildId] = { lobbyId, startLocked }
-// rooms[channelId] = { guildId, ownerId, base, locked, hidden, banned, permitted, settingsMsgId }
+// rooms[channelId] = { guildId, ownerId, base, locked, hidden, banned, permitted, panelId }
 export const data = load();
 
 export function save() {

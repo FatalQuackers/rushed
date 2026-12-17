@@ -2,7 +2,7 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder, InteractionContextType } from 'discord.js';
 import { data, save } from './store.js';
 import { REQUIRED, buildOverwrites, isStaff, permNames, snapshot, uncopyableDenies } from './permissions.js';
-import { confirmDelete, limitModal, listPicker, membersPanel, renameModal, settingsPanel, userPicker } from './panels.js';
+import { confirmDelete, limitModal, listPicker, panel, renameModal, userPicker } from './panels.js';
 
 const CREATE_COOLDOWN = 5_000;
 const RENAME_WINDOW = 10 * 60_000; // Discord allows 2 renames per channel every 10 minutes
@@ -50,21 +50,20 @@ export const voiceCommands = [
     .setContexts(InteractionContextType.Guild),
   new SlashCommandBuilder()
     .setName('vc-panel')
-    .setDescription('Post the panels again in your private VC')
+    .setDescription('Post the control panel again in your private VC')
     .setContexts(InteractionContextType.Guild),
 ].map(c => c.toJSON());
 
 // ---------- Creating and deleting rooms ----------
 
-async function postPanels(channel, room) {
-  const settings = await channel.send({
+async function postPanel(channel, room) {
+  const message = await channel.send({
     content: `<@${room.ownerId}>`,
     allowedMentions: { users: [room.ownerId] },
-    ...settingsPanel(room, channel.userLimit),
+    ...panel(room, channel.userLimit),
   });
-  room.settingsMsgId = settings.id;
+  data.rooms[channel.id].panelId = message.id;
   save();
-  await channel.send(membersPanel());
 }
 
 async function createRoom(member, lobby) {
@@ -77,7 +76,7 @@ async function createRoom(member, lobby) {
     hidden: false,
     banned: [],
     permitted: [],
-    settingsMsgId: null,
+    panelId: null,
   };
   const channel = await guild.channels.create({
     name: `${member.displayName}'s VC`.slice(0, 100),
@@ -97,7 +96,7 @@ async function createRoom(member, lobby) {
     if (guild.voiceStates.cache.get(member.id)?.channelId === lobby.id) throw err;
     return;
   }
-  await postPanels(channel, room).catch(err => warn('Could not post the panels', err));
+  await postPanel(channel, room).catch(err => warn('Could not post the panel', err));
 }
 
 async function deleteRoom(guild, roomId) {
@@ -240,12 +239,12 @@ async function onCommand(i) {
     const channel = id && i.guild.channels.cache.get(id);
     if (!channel) return reply("You don't have a private VC open.");
     await i.deferReply({ flags: MessageFlags.Ephemeral });
-    await postPanels(channel, data.rooms[id]);
+    await postPanel(channel, data.rooms[id]);
     return i.editReply(`Posted in <#${id}>.`);
   }
 }
 
-// ---------- Panel buttons, menus and pop-ups ----------
+// ---------- Panel dropdowns, menus and pop-ups ----------
 
 const fail = msg => Object.assign(new Error(msg), { friendly: true });
 
@@ -260,10 +259,12 @@ async function change(channel, edit) {
   save();
 }
 
-async function refreshPanel(channel) {
-  const room = data.rooms[channel.id];
-  if (!room?.settingsMsgId) return;
-  await channel.messages.edit(room.settingsMsgId, settingsPanel(room, channel.userLimit)).catch(() => {});
+// Shows the latest settings and clears the dropdowns. usedId is the panel that was just used, if it's an older copy.
+async function refreshPanel(channel, usedId) {
+  const room = channel && data.rooms[channel.id];
+  if (!room) return;
+  const ids = new Set([room.panelId, usedId].filter(Boolean));
+  await Promise.all([...ids].map(id => channel.messages.edit(id, panel(room, channel.userLimit)).catch(() => {})));
 }
 
 // People already inside keep access when the VC is locked or hidden
@@ -271,14 +272,15 @@ const keepCurrent = (channel, room) => {
   room.permitted = [...new Set([...room.permitted, ...peopleIn(channel.guild, channel.id).map(s => s.id)])];
 };
 
-// Checks nobody is kicking/banning the owner, themselves, a bot's own account or server staff
-async function checkTargets(i, room, ids) {
+// The VC owner can kick anyone, staff included. Bans skip staff so they can still get in to moderate.
+async function checkTargets(i, room, ids, staffAllowed) {
   for (const id of ids) {
     if (id === i.user.id) throw fail("You can't do that to yourself.");
     if (id === room.ownerId) throw fail("You can't do that to the VC owner.");
     if (id === i.client.user.id) throw fail("You can't do that to me.");
+    if (staffAllowed) continue;
     const member = await i.guild.members.fetch(id).catch(() => null);
-    if (member && isStaff(member.permissions)) throw fail(`<@${id}> is server staff, so they can't be removed from VCs.`);
+    if (member && isStaff(member.permissions)) throw fail(`<@${id}> is server staff, so they can't be banned. You can kick them instead.`);
   }
 }
 
@@ -293,7 +295,6 @@ async function removeFrom(channel, ids) {
 const memberOptions = (i, skip) =>
   statesIn(i.guild, i.channelId)
     .filter(s => s.id !== i.client.user.id && !skip.includes(s.id))
-    .slice(0, 25)
     .map(s => ({ label: (s.member?.displayName || s.id).slice(0, 100), value: s.id }));
 
 const open = {
@@ -305,12 +306,14 @@ const open = {
   kick: (i, room, ch, ask) => {
     const options = memberOptions(i, [room.ownerId, i.user.id]);
     if (!options.length) throw fail('There is nobody here to kick.');
+    // Discord lists hold 25 at most, so a fuller VC gets the searchable member picker
+    if (options.length > 25) return ask('Who should be kicked from this VC?', userPicker('kick-do', 'Pick people to kick'));
     return ask('Who should be kicked from this VC?', listPicker('kick-do', 'Pick people to kick', options, 5));
   },
   transfer: (i, room, ch, ask) => {
     const options = memberOptions(i, [room.ownerId]).filter(o => !i.guild.members.cache.get(o.value)?.user.bot);
     if (!options.length) throw fail('Nobody else is in the VC to give it to.');
-    return ask('Who should own this VC?', listPicker('transfer-do', 'Pick the new owner', options));
+    return ask('Who should own this VC?', listPicker('transfer-do', 'Pick the new owner', options.slice(0, 25)));
   },
   unban: async (i, room, ch, ask) => {
     if (!room.banned.length) throw fail('Nobody is banned from this VC.');
@@ -393,15 +396,17 @@ const act = {
     return `🔁 <@${id}> owns this VC now.`;
   },
   async 'kick-do'(i, room, ch) {
-    await checkTargets(i, room, i.values);
+    await checkTargets(i, room, i.values, true);
+    const here = i.values.filter(id => i.guild.voiceStates.cache.get(id)?.channelId === ch.id);
+    if (!here.length) throw fail('They are not in this VC.');
     // Drop any invite too, so a kicked person can't rejoin a locked VC
     if (i.values.some(id => room.permitted.includes(id))) {
       await change(ch, r => {
         r.permitted = r.permitted.filter(id => !i.values.includes(id));
       });
     }
-    await removeFrom(ch, i.values);
-    return `👢 Kicked ${mentions(i.values)}.`;
+    await removeFrom(ch, here);
+    return `👢 Kicked ${mentions(here)}.`;
   },
   async 'ban-do'(i, room, ch) {
     await checkTargets(i, room, i.values);
@@ -421,9 +426,10 @@ const act = {
 };
 
 async function onPanel(i) {
-  const action = i.customId.slice(3);
-  // Menus and the delete confirmation live in a private reply, so update that instead of replying again
-  const inReply = i.isAnySelectMenu() || action === 'delete-yes';
+  const fromPanel = i.isStringSelectMenu() && i.customId.startsWith('sf:menu-');
+  const action = fromPanel ? i.values[0] : i.customId.slice(3);
+  // Follow-up menus and the delete confirmation live in a private reply, so update that instead of replying again
+  const inReply = (i.isAnySelectMenu() && !fromPanel) || action === 'delete-yes';
   const ask = (content, components) =>
     i.reply({ content, components: [components], flags: MessageFlags.Ephemeral });
   const finish = content =>
@@ -452,14 +458,16 @@ async function onPanel(i) {
       await i.editReply({ content: 'Deleting…', components: [] });
       return await inOrder(ch.id, () => deleteRoom(i.guild, ch.id));
     }
-    if (!act[action]) throw fail('That button is out of date. Use `/vc-panel` for a new panel.');
+    if (!act[action]) throw fail('That option is out of date. Use `/vc-panel` for a new panel.');
     // Ownership is checked again here, in case it changed while the menu was open
     const result = await inOrder(ch.id, () => act[action](i, allowed(), ch));
     await finish(result);
-    await refreshPanel(ch);
+    if (!fromPanel) await refreshPanel(ch);
   } catch (err) {
     if (!err.friendly) warn(`Panel action "${action}" failed`, err);
     await finish(err.friendly ? err.message : 'Something went wrong. Ask staff to check my permissions.').catch(() => {});
+  } finally {
+    if (fromPanel) await refreshPanel(i.channel, i.message.id);
   }
 }
 

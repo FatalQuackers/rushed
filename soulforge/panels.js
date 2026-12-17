@@ -1,4 +1,4 @@
-// Soulforge bot — the two panels posted in each private VC's chat
+// Soulforge bot — the panel posted in each private VC's chat
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -17,55 +17,51 @@ const button = (id, label, emoji, style = ButtonStyle.Secondary) =>
   new ButtonBuilder().setCustomId(`sf:${id}`).setLabel(label).setEmoji(emoji).setStyle(style);
 const row = (...items) => new ActionRowBuilder().addComponents(...items);
 
-export function settingsPanel(room, userLimit) {
+// The ID changes on every refresh, which makes Discord clear the last choice so it can be picked again
+const menu = (id, placeholder, options) =>
+  row(
+    new StringSelectMenuBuilder()
+      .setCustomId(`sf:menu-${id}:${Date.now().toString(36)}`)
+      .setPlaceholder(placeholder)
+      .addOptions(options.map(([value, emoji, label, description]) => ({ value, emoji, label, description })))
+  );
+
+export function panel(room, userLimit) {
   const embed = new EmbedBuilder()
     .setColor(COLOR)
-    .setTitle('⚙️ VC Settings')
-    .setDescription(`This is <@${room.ownerId}>'s voice channel. It deletes itself when everyone leaves.`)
+    .setTitle('🎙️ Your Private VC')
+    .setDescription(
+      `This is <@${room.ownerId}>'s voice channel. It deletes itself when everyone leaves.\n` +
+        'Use the dropdowns below to control it.'
+    )
     .addFields(
       { name: 'Who can join', value: room.locked ? '🔒 Invited only' : '🔓 Anyone', inline: true },
       { name: 'Visibility', value: room.hidden ? '🙈 Hidden' : '👁️ Visible', inline: true },
       { name: 'Member limit', value: userLimit ? String(userLimit) : 'No limit', inline: true }
     )
-    .setFooter({ text: 'Soulforge · Claim works if the owner has left' });
+    .setFooter({ text: 'Soulforge · Kicks and bans only affect this VC, not the server' });
   return {
     embeds: [embed],
     components: [
-      row(
-        room.locked ? button('lock', 'Unlock', '🔓') : button('lock', 'Lock', '🔒'),
-        room.hidden ? button('hide', 'Show', '👁️') : button('hide', 'Hide', '🙈'),
-        button('rename', 'Rename', '✏️'),
-        button('limit', 'Limit', '👥'),
-        button('invite', 'Invite', '➕', ButtonStyle.Success)
-      ),
-      row(
-        button('transfer', 'Transfer', '🔁'),
-        button('claim', 'Claim', '👑'),
-        button('delete', 'Delete VC', '🗑️', ButtonStyle.Danger)
-      ),
-    ],
-  };
-}
-
-export function membersPanel() {
-  const embed = new EmbedBuilder()
-    .setColor(COLOR)
-    .setTitle('🛡️ Kick & Ban')
-    .setDescription(
-      '**Kick** removes someone from this VC. They can rejoin unless it is locked.\n' +
-        '**Ban** removes someone and stops them joining this VC again.\n' +
-        '**Unban** lets a banned person back in.\n\n' +
-        'This only affects this VC, not the server.'
-    )
-    .setFooter({ text: 'Soulforge' });
-  return {
-    embeds: [embed],
-    components: [
-      row(
-        button('kick', 'Kick', '👢'),
-        button('ban', 'Ban', '🔨', ButtonStyle.Danger),
-        button('unban', 'Unban', '🕊️', ButtonStyle.Success)
-      ),
+      menu('settings', '⚙️ VC Settings', [
+        ['rename', '✏️', 'Rename', 'Change the name of this VC'],
+        ['limit', '👥', 'Member limit', 'Set how many people can join'],
+        ['transfer', '🔁', 'Transfer', 'Give this VC to someone else in it'],
+        ['claim', '👑', 'Claim', 'Take over if the owner has left'],
+        ['delete', '🗑️', 'Delete VC', 'Close this VC now'],
+      ]),
+      menu('permissions', '🛡️ Permissions', [
+        room.locked
+          ? ['lock', '🔓', 'Unlock', 'Let anyone join']
+          : ['lock', '🔒', 'Lock', 'Only invited people can join'],
+        room.hidden
+          ? ['hide', '👁️', 'Show', 'Let everyone see this VC']
+          : ['hide', '🙈', 'Hide', 'Hide this VC from everyone else'],
+        ['invite', '➕', 'Invite', 'Let someone in, even when locked or hidden'],
+        ['kick', '👢', 'Kick', 'Remove anyone from this VC, even staff'],
+        ['ban', '🔨', 'Ban', 'Remove someone and stop them rejoining'],
+        ['unban', '🕊️', 'Unban', 'Let a banned person back in'],
+      ]),
     ],
   };
 }
