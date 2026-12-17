@@ -86,3 +86,13 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 - `/welcome-test` — Post a live preview welcome card in the configured welcome channel
 - `/welcome-disable` — Disable welcome cards for that server
 - Slash commands auto-register in every server the bot joins (including your public community server!).
+
+## Soulforge bot (second bot, same program)
+
+Set `GAME_BOT_TOKEN` in `.env` and the Soulforge bot starts alongside the RUSHED bot. It has its own login, commands and saved data (code in [`soulforge/`](soulforge/)) and never touches the RUSHED dashboard. It needs no privileged intents.
+
+- `/vc-setup [category] [channel] [start_locked]` — Create the "join to create" voice channel (Manage Server only)
+- `/vc-disable` — Turn it off
+- `/vc-panel` — Post the panels again in your private VC
+
+Joining the lobby channel makes a private VC. Its chat gets a **VC Settings** panel (lock, hide, rename, limit, invite, transfer, claim, delete) and a **Kick & Ban** panel. The VC deletes itself when everyone leaves.

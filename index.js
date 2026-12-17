@@ -1175,3 +1175,13 @@ async function startBot(withMessageContent = true) {
 }
 
 startBot(process.env.DISABLE_MESSAGE_CONTENT !== 'true');
+
+// Second bot (Soulforge game server), only if its token is set. Loaded separately so it can't stop the RUSHED bot starting.
+const GAME_BOT_TOKEN = clean(process.env.GAME_BOT_TOKEN);
+if (GAME_BOT_TOKEN && GAME_BOT_TOKEN === DISCORD_TOKEN) {
+  console.error('[Soulforge] GAME_BOT_TOKEN is the same as the RUSHED token. It needs its own bot from the Discord Developer Portal.');
+} else if (GAME_BOT_TOKEN) {
+  import('./soulforge/index.js')
+    .then(m => m.startSoulforge(GAME_BOT_TOKEN))
+    .catch(err => console.error('[Soulforge] Could not start:', err.message));
+}
