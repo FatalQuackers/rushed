@@ -97,9 +97,10 @@
   }
 })();
 
-// Live Roblox API + Founder site_games polling (every 15 seconds) + relative timestamp.
+// Live Roblox API + Founder site_games & site_groups polling (every 15 seconds).
 (() => {
   const POLL_MS = 15_000;
+  const HIDDEN_LABEL = '__hidden__';
   const fmt = n => {
     const v = Number(n) || 0, a = Math.abs(v);
     if (a >= 1e9) return (v / 1e9).toFixed(1) + 'B';
@@ -108,20 +109,11 @@
     return String(Math.round(v));
   };
   const safeHttps = u => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : '#');
-
-  const paintUpdatedTimes = () => {
-    document.querySelectorAll('time[data-updated]').forEach(t => {
-      const dt = new Date(t.getAttribute('datetime'));
-      if (Number.isNaN(dt.getTime())) return;
-      const secs = Math.max(0, Math.round((Date.now() - dt.getTime()) / 1000));
-      if (secs < 5) t.textContent = 'updated just now';
-      else if (secs < 60) t.textContent = `updated ${secs}s ago`;
-      else if (secs < 3600) t.textContent = `updated ${Math.round(secs / 60)} min ago`;
-      else if (secs < 86400) t.textContent = `updated ${Math.round(secs / 3600)} h ago`;
-      else t.textContent = `updated ${dt.toLocaleDateString()}`;
-    });
+  const chunk = (arr, size) => {
+    const out = [];
+    for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+    return out;
   };
-  paintUpdatedTimes();
 
   const dataEl = document.getElementById('rushed-live-data');
   if (!dataEl) return;
@@ -129,10 +121,15 @@
   let config;
   try { config = JSON.parse(dataEl.textContent || '{}'); } catch (e) { return; }
 
-  const branches = new Map((config.branches || []).map(b => [String(b.id), { ...b }]));
-  const games = new Map((config.games || []).map(g => [String(g.universeId), { ...g }]));
+  const branches = new Map((config.branches || []).map(b => [String(b.id), {
+    ...b,
+    id: String(b.id),
+    gameIds: Array.isArray(b.gameIds) ? b.gameIds.map(String) : [],
+  }]));
+  const games = new Map((config.games || []).map(g => [String(g.universeId), { ...g, universeId: String(g.universeId) }]));
   const baseGameIds = new Set((config.games || []).filter(g => g.base !== false).map(g => String(g.universeId)));
-  const branchIds = [...branches.keys()];
+  const hiddenGameIds = new Set();
+  const activeSiteGameIds = new Set();
 
   const fetchJson = async (url, headers = {}) => {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -146,12 +143,13 @@
     }
   };
 
-  const buildGameCard = g => {
+  const buildGameCard = (g, isSiteGame = true) => {
     const url = safeHttps(g.url || (g.placeId ? `https://www.roblox.com/games/${g.placeId}` : '#'));
     const card = document.createElement('article');
     card.className = 'bgame-card';
     card.dataset.universeId = String(g.universeId);
-    card.dataset.siteGame = '1';
+    if (isSiteGame) card.dataset.siteGame = '1';
+    if (g.branchId) card.dataset.branchId = String(g.branchId);
 
     const thumbLink = document.createElement('a');
     thumbLink.className = 'bgame-thumb';
@@ -178,7 +176,7 @@
     top.className = 'bgame-top';
     const bSpan = document.createElement('span');
     bSpan.className = 'bgame-branch';
-    bSpan.textContent = g.label || 'RUSHED';
+    bSpan.textContent = g.branchName || g.label || 'RUSHED';
     const gSpan = document.createElement('span');
     gSpan.className = 'bgame-genre';
     gSpan.dataset.gameGenre = '';
@@ -221,6 +219,264 @@
     return card;
   };
 
+  const buildHeroBranchRow = b => {
+    const row = document.createElement('a');
+    row.className = 'hero-branch-row';
+    row.href = `branches/#branch-${b.id}`;
+    row.dataset.branchId = String(b.id);
+    if (b.iconUrl && /^https:\/\//i.test(b.iconUrl)) {
+      const img = document.createElement('img');
+      img.src = b.iconUrl;
+      img.alt = b.name || `Group ${b.id}`;
+      row.appendChild(img);
+    } else {
+      const init = document.createElement('span');
+      init.className = 'hb-init';
+      init.textContent = (b.name || '?').charAt(0);
+      row.appendChild(init);
+    }
+    const textWrap = document.createElement('div');
+    const title = document.createElement('b');
+    title.textContent = b.name || `Group ${b.id}`;
+    const small = document.createElement('small');
+    small.dataset.branchSummary = '';
+    const count = Number(b.gamesCount) || 0;
+    const mText = b.members != null ? `${Number(b.members).toLocaleString('en-US')} members` : 'Roblox group';
+    small.textContent = `${mText} · ${count} public ${count === 1 ? 'game' : 'games'}`;
+    textWrap.append(title, small);
+    row.appendChild(textWrap);
+    return row;
+  };
+
+  const buildBranchCard = (b, branchGames = []) => {
+    const sec = document.createElement('section');
+    sec.className = 'branch-card';
+    sec.id = `branch-${b.id}`;
+    sec.dataset.branchId = String(b.id);
+
+    const head = document.createElement('div');
+    head.className = 'branch-head';
+
+    const idBox = document.createElement('div');
+    idBox.className = 'branch-id';
+    if (b.iconUrl && /^https:\/\//i.test(b.iconUrl)) {
+      const img = document.createElement('img');
+      img.className = 'branch-icon';
+      img.src = b.iconUrl;
+      img.alt = `${b.name || `Group ${b.id}`} logo`;
+      img.loading = 'lazy';
+      idBox.appendChild(img);
+    } else {
+      const fb = document.createElement('div');
+      fb.className = 'branch-icon branch-icon-fallback';
+      fb.textContent = (b.name || '?').charAt(0);
+      idBox.appendChild(fb);
+    }
+    const infoDiv = document.createElement('div');
+    const tag = document.createElement('span');
+    tag.className = 'branch-tag';
+    tag.textContent = `RUSHED branch · Group #${b.id}`;
+    const h2 = document.createElement('h2');
+    h2.textContent = b.name || `Group ${b.id}`;
+    const desc = document.createElement('p');
+    desc.className = 'branch-desc';
+    desc.textContent = b.description || 'One of the RUSHED dev groups.';
+    infoDiv.append(tag, h2, desc);
+    idBox.appendChild(infoDiv);
+
+    const side = document.createElement('div');
+    side.className = 'branch-side';
+    const metrics = document.createElement('div');
+    metrics.className = 'branch-metrics';
+
+    const mSpan = document.createElement('span');
+    const mB = document.createElement('b');
+    mB.dataset.branchMembers = '';
+    mB.textContent = b.members != null ? Number(b.members).toLocaleString('en-US') : '—';
+    mSpan.append(mB, ' Members');
+
+    const gSpan = document.createElement('span');
+    gSpan.dataset.branchGamesMetric = '';
+    const gB = document.createElement('b');
+    gB.dataset.branchGamesCount = '';
+    gB.textContent = String(branchGames.length);
+    gSpan.append(gB, ` Public ${branchGames.length === 1 ? 'Game' : 'Games'}`);
+
+    const oSpan = document.createElement('span');
+    const oB = document.createElement('b');
+    oB.textContent = `@${b.owner || ''}`;
+    oSpan.append(oB, ' Lead');
+
+    metrics.append(mSpan, gSpan, oSpan);
+
+    const openA = document.createElement('a');
+    openA.className = 'btn-solid';
+    openA.href = safeHttps(b.url || `https://www.roblox.com/communities/${b.id}`);
+    openA.target = '_blank';
+    openA.rel = 'noopener noreferrer';
+    openA.textContent = 'Open the Roblox group';
+    side.append(metrics, openA);
+
+    head.append(idBox, side);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'branch-games-wrap';
+    const subhead = document.createElement('div');
+    subhead.className = 'branch-subhead';
+    const shL = document.createElement('span');
+    shL.textContent = 'Public games';
+    const shR = document.createElement('span');
+    shR.dataset.branchSubheadCount = '';
+    shR.textContent = `${branchGames.length} listed on Roblox`;
+    subhead.append(shL, shR);
+    wrap.appendChild(subhead);
+
+    if (branchGames.length) {
+      const grid = document.createElement('div');
+      grid.className = 'bgame-grid';
+      branchGames.forEach(g => grid.appendChild(buildGameCard(g, false)));
+      wrap.appendChild(grid);
+    } else {
+      const empty = document.createElement('p');
+      empty.className = 'branch-empty';
+      empty.textContent = `No public games in ${b.name || `Group ${b.id}`} yet. They'll show up here once they're public on Roblox.`;
+      wrap.appendChild(empty);
+    }
+
+    sec.append(head, wrap);
+    return sec;
+  };
+
+  const applyBranchIconToDom = (id, iconUrl, name) => {
+    if (!iconUrl || !/^https:\/\//i.test(iconUrl)) return false;
+    let healed = false;
+    document.querySelectorAll(`.hero-branch-row[data-branch-id="${id}"] .hb-init`).forEach(el => {
+      const img = document.createElement('img');
+      img.src = iconUrl;
+      img.alt = name || `Group ${id}`;
+      el.replaceWith(img);
+      healed = true;
+    });
+    document.querySelectorAll(`.branch-card[data-branch-id="${id}"] .branch-icon-fallback`).forEach(el => {
+      const img = document.createElement('img');
+      img.className = 'branch-icon';
+      img.src = iconUrl;
+      img.alt = `${name || `Group ${id}`} logo`;
+      img.loading = 'lazy';
+      el.replaceWith(img);
+      healed = true;
+    });
+    return healed;
+  };
+
+  const updateBranchEmptyState = (id, b) => {
+    document.querySelectorAll(`.branch-card[data-branch-id="${id}"]`).forEach(card => {
+      const wrap = card.querySelector('.branch-games-wrap');
+      if (!wrap) return;
+      const grid = wrap.querySelector('.bgame-grid');
+      if (grid && grid.querySelectorAll('.bgame-card').length === 0) {
+        grid.remove();
+        if (!wrap.querySelector('.branch-empty')) {
+          const empty = document.createElement('p');
+          empty.className = 'branch-empty';
+          empty.textContent = `No public games in ${b?.name || `Group ${id}`} yet. They'll show up here once they're public on Roblox.`;
+          wrap.appendChild(empty);
+        }
+      }
+    });
+  };
+
+  const removeGameFromDomAndState = uid => {
+    games.delete(uid);
+    document.querySelectorAll(`.bgame-card[data-universe-id="${uid}"]`).forEach(el => el.remove());
+    branches.forEach((b, bid) => {
+      if (Array.isArray(b.gameIds) && b.gameIds.includes(uid)) {
+        b.gameIds = b.gameIds.filter(x => x !== uid);
+        b.gamesCount = b.gameIds.length;
+        updateBranchEmptyState(bid, b);
+      } else {
+        // Also check DOM cards inside branch-card in case gameIds wasn't populated
+        const card = document.querySelector(`.branch-card[data-branch-id="${bid}"]`);
+        if (card) {
+          const remaining = card.querySelectorAll('.bgame-card').length;
+          if (remaining < (Number(b.gamesCount) || 0)) {
+            b.gamesCount = remaining;
+            updateBranchEmptyState(bid, b);
+          }
+        }
+      }
+    });
+  };
+
+  const healMissingGroupIcons = async () => {
+    const needIds = [];
+    branches.forEach((b, id) => {
+      const hasFallback = !!(
+        document.querySelector(`.hero-branch-row[data-branch-id="${id}"] .hb-init`) ||
+        document.querySelector(`.branch-card[data-branch-id="${id}"] .branch-icon-fallback`)
+      );
+      if (hasFallback) {
+        if (b.iconUrl && /^https:\/\//i.test(b.iconUrl)) {
+          applyBranchIconToDom(id, b.iconUrl, b.name);
+        } else {
+          needIds.push(id);
+        }
+      }
+    });
+    if (!needIds.length) return false;
+    let healed = false;
+    for (const batch of chunk(needIds, 100)) {
+      try {
+        const res = await fetchJson(`https://thumbnails.roproxy.com/v1/groups/icons?groupIds=${encodeURIComponent(batch.join(','))}&size=150x150&format=Png&isCircular=false`);
+        for (const item of (res?.data || [])) {
+          const id = String(item.targetId || '');
+          const imgUrl = item.imageUrl;
+          const b = branches.get(id);
+          if (b && imgUrl && /^https:\/\//i.test(imgUrl)) {
+            b.iconUrl = imgUrl;
+            if (applyBranchIconToDom(id, imgUrl, b.name)) healed = true;
+          }
+        }
+      } catch (e) {}
+    }
+    return healed;
+  };
+
+  const fetchGamesByUniverseIds = async (uids, branchName, branchUrl, branchId = null) => {
+    const clean = [...new Set(uids.map(String).filter(Boolean))];
+    if (!clean.length) return [];
+    const results = [];
+    for (const batch of chunk(clean, 50)) {
+      const param = encodeURIComponent(batch.join(','));
+      const [det, thumbs, icons] = await Promise.all([
+        fetchJson(`https://games.roproxy.com/v1/games?universeIds=${param}`).catch(() => ({ data: [] })),
+        fetchJson(`https://thumbnails.roproxy.com/v1/games/multiget/thumbnails?universeIds=${param}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`).catch(() => ({ data: [] })),
+        fetchJson(`https://thumbnails.roproxy.com/v1/games/icons?universeIds=${param}&size=256x256&format=Png&isCircular=false`).catch(() => ({ data: [] })),
+      ]);
+      const tMap = new Map((thumbs?.data || []).map(t => [String(t.universeId), t.thumbnails?.[0]?.imageUrl || null]));
+      const iMap = new Map((icons?.data || []).map(i => [String(i.targetId), i.imageUrl || null]));
+      for (const d of (det?.data || [])) {
+        const uid = String(d.id);
+        results.push({
+          universeId: uid,
+          placeId: String(d.rootPlaceId || ''),
+          name: d.name || 'Untitled',
+          label: branchName || 'RUSHED',
+          branchName: branchName || 'RUSHED',
+          branchUrl: branchUrl || '',
+          branchId,
+          genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
+          playing: Number(d.playing) || 0,
+          visits: Number(d.visits) || 0,
+          thumbUrl: tMap.get(uid) || iMap.get(uid) || null,
+          url: `https://www.roblox.com/games/${d.rootPlaceId}`,
+          base: true,
+        });
+      }
+    }
+    return results.sort((a, b) => b.playing - a.playing || b.visits - a.visits);
+  };
+
   const syncSiteGamesFromSupabase = async () => {
     if (!config.supabaseUrl || !config.supabaseAnonKey) return false;
     try {
@@ -231,35 +487,52 @@
       );
       if (!Array.isArray(rows)) return false;
 
-      const remoteIds = new Set();
+      hiddenGameIds.clear();
+      activeSiteGameIds.clear();
       const addedUids = [];
+      let changed = false;
+
       for (const r of rows) {
-        const uid = String(r.universe_id);
+        const uid = String(r.universe_id || '');
         if (!uid) continue;
-        remoteIds.add(uid);
+        if (r.label === HIDDEN_LABEL) {
+          hiddenGameIds.add(uid);
+          if (games.has(uid) || document.querySelector(`.bgame-card[data-universe-id="${uid}"]`)) {
+            removeGameFromDomAndState(uid);
+            changed = true;
+          }
+          continue;
+        }
+        activeSiteGameIds.add(uid);
         if (!games.has(uid)) {
           const entry = {
             universeId: uid,
             placeId: String(r.place_id || ''),
             name: r.name || 'Untitled',
             label: r.label || 'RUSHED',
+            branchName: r.label || 'RUSHED',
             url: r.url || (r.place_id ? `https://www.roblox.com/games/${r.place_id}` : '#'),
             genre: r.genre || 'Roblox',
             thumbUrl: r.thumb_url || null,
             playing: 0,
             visits: 0,
             base: false,
+            branchId: null,
           };
           games.set(uid, entry);
           addedUids.push(uid);
+          changed = true;
         }
       }
 
       // Remove any dynamically added site_games that a founder deleted from Supabase.
+      const branchOwnedIds = new Set();
+      branches.forEach(b => (b.gameIds || []).forEach(id => branchOwnedIds.add(String(id))));
       for (const [uid] of [...games.entries()]) {
-        if (!baseGameIds.has(uid) && !remoteIds.has(uid)) {
+        if (!baseGameIds.has(uid) && !branchOwnedIds.has(uid) && !activeSiteGameIds.has(uid)) {
           games.delete(uid);
           document.querySelectorAll(`.bgame-card[data-universe-id="${uid}"][data-site-game="1"]`).forEach(el => el.remove());
+          changed = true;
         }
       }
 
@@ -281,14 +554,127 @@
         document.querySelectorAll('.bgame-grid[data-all-games="1"]').forEach(grid => {
           for (const uid of addedUids) {
             if (grid.querySelector(`.bgame-card[data-universe-id="${uid}"]`)) continue;
-            grid.prepend(buildGameCard(games.get(uid)));
+            grid.prepend(buildGameCard(games.get(uid), true));
           }
         });
       }
-      return true;
+      return changed || true;
     } catch (e) {
       return false;
     }
+  };
+
+  const syncSiteGroupsFromSupabase = async () => {
+    let updated = false;
+    if (config.supabaseUrl && config.supabaseAnonKey) {
+      try {
+        const base = config.supabaseUrl.replace(/\/$/, '');
+        const rows = await fetchJson(
+          `${base}/rest/v1/site_groups?select=group_id,name,owner,description,url,icon_url&order=created_at.asc`,
+          { apikey: config.supabaseAnonKey, Authorization: `Bearer ${config.supabaseAnonKey}` }
+        );
+        if (Array.isArray(rows)) {
+          const remoteById = new Map(rows.map(r => [String(r.group_id), r]));
+
+          // 1. Remove deleted groups + their games immediately.
+          const deletedIds = [...branches.keys()].filter(id => !remoteById.has(id));
+          if (deletedIds.length) {
+            const removedGameCandidates = new Set();
+            for (const id of deletedIds) {
+              const b = branches.get(id);
+              (b?.gameIds || []).forEach(uid => removedGameCandidates.add(String(uid)));
+              games.forEach((g, uid) => { if (String(g.branchId || '') === id) removedGameCandidates.add(uid); });
+              branches.delete(id);
+              document.querySelectorAll(`.hero-branch-row[data-branch-id="${id}"], .branch-card[data-branch-id="${id}"]`).forEach(el => el.remove());
+              updated = true;
+            }
+            const remainingBranchGames = new Set();
+            branches.forEach(b => (b.gameIds || []).forEach(uid => remainingBranchGames.add(String(uid))));
+            for (const uid of removedGameCandidates) {
+              if (!remainingBranchGames.has(uid) && !activeSiteGameIds.has(uid)) {
+                games.delete(uid);
+                baseGameIds.delete(uid);
+                document.querySelectorAll(`.bgame-card[data-universe-id="${uid}"]`).forEach(el => el.remove());
+              }
+            }
+          }
+
+          // 2. Heal existing branches if Supabase has an icon_url and DOM shows fallback.
+          for (const [id, r] of remoteById.entries()) {
+            const existing = branches.get(id);
+            if (existing) {
+              if (!existing.iconUrl && r.icon_url && /^https:\/\//i.test(r.icon_url)) {
+                existing.iconUrl = r.icon_url;
+                if (applyBranchIconToDom(id, existing.iconUrl, existing.name || r.name)) updated = true;
+              }
+              continue;
+            }
+
+            // 3. Add newly created groups with live icon, member count, and public games.
+            const [gInfo, icRes, gmRes] = await Promise.all([
+              fetchJson(`https://groups.roproxy.com/v1/groups/${encodeURIComponent(id)}`).catch(() => null),
+              fetchJson(`https://thumbnails.roproxy.com/v1/groups/icons?groupIds=${encodeURIComponent(id)}&size=150x150&format=Png&isCircular=false`).catch(() => null),
+              fetchJson(`https://games.roproxy.com/v2/groups/${encodeURIComponent(id)}/games?accessFilter=Public&limit=50&sortOrder=Desc`).catch(() => ({ data: [] })),
+            ]);
+
+            const groupUrl = /^https:\/\/www\.roblox\.com\//.test(r.url || '') ? r.url : `https://www.roblox.com/communities/${id}`;
+            const groupName = (gInfo && gInfo.name) || r.name || `Group ${id}`;
+            const groupOwner = (r.owner || '').trim() || (gInfo && gInfo.owner && gInfo.owner.username) || '';
+            const groupDesc = (r.description || '').trim() || (gInfo && gInfo.description && gInfo.description.trim()) || 'One of the RUSHED dev groups.';
+            const iconUrl = (icRes?.data?.[0]?.imageUrl && /^https:\/\//i.test(icRes.data[0].imageUrl))
+              ? icRes.data[0].imageUrl
+              : (/^https:\/\//i.test(r.icon_url || '') ? r.icon_url : null);
+            const members = typeof gInfo?.memberCount === 'number' ? gInfo.memberCount : null;
+
+            const uids = (gmRes?.data || [])
+              .map(x => String(x.id))
+              .filter(uid => uid && !hiddenGameIds.has(uid));
+            const branchGames = (await fetchGamesByUniverseIds(uids, groupName, groupUrl, id))
+              .filter(g => !hiddenGameIds.has(g.universeId));
+
+            const newBranch = {
+              id,
+              name: groupName,
+              owner: groupOwner,
+              description: groupDesc,
+              url: groupUrl,
+              iconUrl,
+              members,
+              gamesCount: branchGames.length,
+              gameIds: branchGames.map(g => g.universeId),
+            };
+            branches.set(id, newBranch);
+
+            document.querySelectorAll('.hero-branch-list').forEach(list => {
+              if (!list.querySelector(`.hero-branch-row[data-branch-id="${id}"]`)) {
+                list.appendChild(buildHeroBranchRow(newBranch));
+              }
+            });
+            document.querySelectorAll('.branches-stack').forEach(stack => {
+              if (!stack.querySelector(`.branch-card[data-branch-id="${id}"]`)) {
+                stack.appendChild(buildBranchCard(newBranch, branchGames));
+              }
+            });
+            for (const g of branchGames) {
+              if (!games.has(g.universeId)) {
+                games.set(g.universeId, g);
+                baseGameIds.add(g.universeId);
+                document.querySelectorAll('.bgame-grid[data-all-games="1"]').forEach(grid => {
+                  if (!grid.querySelector(`.bgame-card[data-universe-id="${g.universeId}"]`)) {
+                    grid.appendChild(buildGameCard(g, false));
+                  }
+                });
+              }
+            }
+            updated = true;
+          }
+        }
+      } catch (e) {}
+    }
+
+    // Heal any remaining .hb-init or .branch-icon-fallback icons via thumbnails.roproxy.com.
+    if (await healMissingGroupIcons()) updated = true;
+    return updated;
   };
 
   const paintDom = () => {
@@ -316,20 +702,32 @@
     document.querySelectorAll('[data-sstat-label="games"]').forEach(el => {
       el.textContent = `Public ${games.size === 1 ? 'game' : 'games'}`;
     });
+    document.querySelectorAll('[data-sstat="groups"]').forEach(el => {
+      el.textContent = String(branches.size);
+    });
+    document.querySelectorAll('[data-sstat-label="groups"]').forEach(el => {
+      el.textContent = `Roblox ${branches.size === 1 ? 'group' : 'groups'}`;
+    });
 
     document.querySelectorAll('[data-hero-groups-summary]').forEach(el => {
-      el.textContent = `${branches.size} groups · ${totalMembers.toLocaleString('en-US')} members`;
+      el.textContent = `${branches.size} ${branches.size === 1 ? 'group' : 'groups'} · ${totalMembers.toLocaleString('en-US')} members`;
     });
     document.querySelectorAll('[data-hero-games-summary]').forEach(el => {
       el.textContent = `${games.size} public ${games.size === 1 ? 'game' : 'games'} live across branches`;
     });
 
     branches.forEach((b, id) => {
+      const count = Number(b.gamesCount) || 0;
       document.querySelectorAll(`.branch-card[data-branch-id="${id}"] [data-branch-members]`).forEach(el => {
         if (b.members != null) el.textContent = Number(b.members).toLocaleString('en-US');
       });
+      document.querySelectorAll(`.branch-card[data-branch-id="${id}"] [data-branch-games-metric]`).forEach(el => {
+        el.innerHTML = `<b data-branch-games-count>${count}</b> Public ${count === 1 ? 'Game' : 'Games'}`;
+      });
+      document.querySelectorAll(`.branch-card[data-branch-id="${id}"] [data-branch-subhead-count]`).forEach(el => {
+        el.textContent = `${count} listed on Roblox`;
+      });
       document.querySelectorAll(`.hero-branch-row[data-branch-id="${id}"] [data-branch-summary]`).forEach(el => {
-        const count = Number(b.gamesCount) || 0;
         const mText = b.members != null ? `${Number(b.members).toLocaleString('en-US')} members` : 'Roblox group';
         el.textContent = `${mText} · ${count} public ${count === 1 ? 'game' : 'games'}`;
       });
@@ -356,11 +754,12 @@
     let updatedAny = false;
     try {
       if (await syncSiteGamesFromSupabase()) updatedAny = true;
+      if (await syncSiteGroupsFromSupabase()) updatedAny = true;
 
       const universeIds = [...games.keys()];
-      if (universeIds.length) {
+      for (const batch of chunk(universeIds, 50)) {
         try {
-          const det = await fetchJson(`https://games.roproxy.com/v1/games?universeIds=${encodeURIComponent(universeIds.join(','))}`);
+          const det = await fetchJson(`https://games.roproxy.com/v1/games?universeIds=${encodeURIComponent(batch.join(','))}`);
           for (const d of (det.data || [])) {
             const uid = String(d.id);
             const cur = games.get(uid);
@@ -375,7 +774,7 @@
         } catch (e) {}
       }
 
-      for (const id of branchIds) {
+      for (const id of [...branches.keys()]) {
         try {
           const g = await fetchJson(`https://groups.roproxy.com/v1/groups/${encodeURIComponent(id)}`);
           const cur = branches.get(id);
@@ -387,10 +786,7 @@
       }
 
       if (updatedAny) {
-        const nowIso = new Date().toISOString();
-        document.querySelectorAll('time[data-updated]').forEach(t => t.setAttribute('datetime', nowIso));
         paintDom();
-        paintUpdatedTimes();
       }
     } finally {
       inFlight = false;
@@ -399,7 +795,6 @@
 
   refreshLive();
   setInterval(refreshLive, POLL_MS);
-  setInterval(paintUpdatedTimes, 1000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshLive();
   });

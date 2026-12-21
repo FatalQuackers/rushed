@@ -111,7 +111,8 @@
     let user = null, me = null, botStatus = null;
     let team = [], games = [], growthBy = new Map(), watch = new Set(), activity = [], emails = new Map(), rbx = [], rbxStatus = null;
     let trainingProg = [], trials = [];
-    let dTickets = [], dForms = [], dFormSubs = [], dBotMsgs = [], siteGames = [], ticketsSchemaErr = null, botMsgSchemaErr = null, siteGamesSchemaErr = null;
+    const HIDDEN_GAME_LABEL = '__hidden__';
+    let dTickets = [], dForms = [], dFormSubs = [], dBotMsgs = [], siteGames = [], hiddenSiteGames = [], ticketsSchemaErr = null, botMsgSchemaErr = null, siteGamesSchemaErr = null;
     let loadedAt = 0, pendingPollTimer = null;
     const ROLES = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout', learning: 'Learning' };
     const OWNER = ['founder', 'co_founder'];
@@ -420,7 +421,9 @@
       dForms = df.error ? [] : df.data;
       dFormSubs = dfs.error ? [] : dfs.data;
       dBotMsgs = bm.error ? [] : bm.data;
-      siteGames = sg.error ? [] : sg.data;
+      const allSiteGames = sg.error ? [] : (sg.data || []);
+      siteGames = allSiteGames.filter(x => x.label !== HIDDEN_GAME_LABEL);
+      hiddenSiteGames = allSiteGames.filter(x => x.label === HIDDEN_GAME_LABEL);
       ticketsSchemaErr = dt.error || df.error ? (dt.error || df.error).message : null;
       botMsgSchemaErr = bm.error ? bm.error.message : null;
       siteGamesSchemaErr = sg.error ? sg.error.message : null;
@@ -2451,8 +2454,7 @@
       $('#bm-empty').hidden = dBotMsgs.length > 0;
     }
 
-    /* ---------- Website Games (Founder-only public site publisher) ---------- */
-    let sgBound = false;
+    /* ---------- Website Manager (Founder-only public site games & groups control center) ---------- */
     const SITE_GAMES_SQL = `create table if not exists public.site_games (
   id          bigint generated always as identity primary key,
   universe_id bigint not null unique,
@@ -2475,68 +2477,763 @@ revoke all on public.site_games from anon, authenticated;
 grant select on public.site_games to anon, authenticated;
 grant insert, update, delete on public.site_games to authenticated;`;
 
-    async function fetchRobloxGameForSite(pid) {
-      const uRes = await fetch(`https://apis.roproxy.com/universes/v1/places/${encodeURIComponent(pid)}/universe`, { headers: { Accept: 'application/json' } });
-      if (!uRes.ok) throw new Error('Could not find that Roblox place ID.');
-      const uJson = await uRes.json();
-      const uid = uJson && uJson.universeId ? String(uJson.universeId) : null;
-      if (!uid) throw new Error('That Roblox link did not return a valid Universe ID.');
+    const CODE_EXTRA_GAMES = [
+      {
+        universeId: '10615385321',
+        placeId: '94808001424784',
+        name: '+1 Ninja Monkey Escape [W2🧑‍💻]',
+        label: 'RUSHED',
+        url: 'https://www.roblox.com/games/94808001424784/1-Ninja-Monkey-Escape',
+      },
+      {
+        universeId: '9745798212',
+        placeId: '139574563597312',
+        name: 'Push the Rock',
+        label: 'RUSHED',
+        url: 'https://www.roblox.com/games/139574563597312/Push-the-Rock',
+      },
+    ];
+    const BUILTIN_GROUP_IDS = new Set(['35022311', '1054269862', '947307338', '336287683']);
 
-      const [detRes, thRes, icRes] = await Promise.all([
-        fetch(`https://games.roproxy.com/v1/games?universeIds=${encodeURIComponent(uid)}`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
-        fetch(`https://thumbnails.roproxy.com/v1/games/multiget/thumbnails?universeIds=${encodeURIComponent(uid)}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
-        fetch(`https://thumbnails.roproxy.com/v1/games/icons?universeIds=${encodeURIComponent(uid)}&size=256x256&format=Png&isCircular=false`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
+    let wmBound = false;
+    let wmActiveTab = 'games';
+    let sgFilter = 'all';
+    let sgSearchQuery = '';
+    let sgrSearchQuery = '';
+    let sgPreviewGame = null;
+    let sgSearchHits = [];
+    let sgrPreviewGroup = null;
+    let sgrEditingGroup = null;
+
+    let siteGroups = [], siteGroupsErr = null;
+    let wmGroupMeta = new Map();       // groupId -> { members, gamesCount, iconUrl, robloxOwner }
+    let wmGroupGames = new Map();      // universeId -> { universeId, placeId, name, groupId, groupName, url }
+    let wmLiveGames = new Map();       // universeId -> { universeId, placeId, name, genre, playing, visits, thumbUrl, url, creatorName }
+    let wmCatalogKey = '';
+    let wmCatalogLoading = null;
+
+    const wmChunk = (arr, size) => {
+      const out = [];
+      for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+      return out;
+    };
+    const wmFetchJson = async url => {
+      try {
+        const r = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch {
+        return null;
+      }
+    };
+    const groupIdFrom = v => {
+      const t = String(v || '').trim();
+      const m = t.match(/(?:communities|groups)\/(\d{3,})/i) || t.match(/^(\d{3,})$/);
+      return m ? m[1] : null;
+    };
+
+    async function wmFetchGamesBatch(uids) {
+      const clean = [...new Set(uids.map(String).filter(Boolean))];
+      if (!clean.length) return [];
+      const out = [];
+      for (const batch of wmChunk(clean, 50)) {
+        const param = encodeURIComponent(batch.join(','));
+        const [det, th, ic] = await Promise.all([
+          wmFetchJson(`https://games.roproxy.com/v1/games?universeIds=${param}`),
+          wmFetchJson(`https://thumbnails.roproxy.com/v1/games/multiget/thumbnails?universeIds=${param}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`),
+          wmFetchJson(`https://thumbnails.roproxy.com/v1/games/icons?universeIds=${param}&size=256x256&format=Png&isCircular=false`),
+        ]);
+        const tMap = new Map(((th && th.data) || []).map(x => [String(x.universeId), x.thumbnails?.[0]?.imageUrl || null]));
+        const iMap = new Map(((ic && ic.data) || []).map(x => [String(x.targetId), x.imageUrl || null]));
+        for (const d of ((det && det.data) || [])) {
+          const uid = String(d.id);
+          const pid = String(d.rootPlaceId || '');
+          const thumbUrl = tMap.get(uid) || iMap.get(uid) || null;
+          const rec = {
+            universeId: uid,
+            placeId: pid,
+            name: d.name || 'Untitled',
+            genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
+            playing: Number(d.playing) || 0,
+            visits: Number(d.visits) || 0,
+            thumbUrl,
+            url: pid ? `https://www.roblox.com/games/${pid}` : '#',
+            creatorName: d.creator ? d.creator.name : null,
+          };
+          wmLiveGames.set(uid, rec);
+          out.push(rec);
+        }
+      }
+      return out;
+    }
+
+    async function wmLookupGameInput(raw) {
+      const q = String(raw || '').trim();
+      if (!q) throw new Error('Enter a Roblox link, Place ID, Universe ID, or game name.');
+      const pid = placeId(q);
+      const numeric = /^\d{4,}$/.test(q) ? q : null;
+      if (pid || numeric) {
+        const id = pid || numeric;
+        const uRes = await wmFetchJson(`https://apis.roproxy.com/universes/v1/places/${encodeURIComponent(id)}/universe`);
+        const candidateUids = [];
+        if (uRes && uRes.universeId) candidateUids.push(String(uRes.universeId));
+        if (!candidateUids.includes(String(id))) candidateUids.push(String(id));
+        for (const uid of candidateUids) {
+          const found = await wmFetchGamesBatch([uid]);
+          if (found.length) return { mode: 'single', game: found[0] };
+        }
+        throw new Error('Could not find a Roblox game for that link, Place ID, or Universe ID.');
+      }
+
+      const sessionId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+      const res = await wmFetchJson(`https://apis.roproxy.com/search-api/omni-search?searchQuery=${encodeURIComponent(q)}&sessionId=${encodeURIComponent(sessionId)}&pageType=all`);
+      if (!res) throw new Error('Roblox search did not respond. Try pasting a game link, Place ID, or Universe ID.');
+      const uids = [...new Set(
+        (res.searchResults || [])
+          .flatMap(s => s.contents || [])
+          .filter(c => c.contentType === 'Game' && c.universeId && !c.isSponsored)
+          .map(c => String(c.universeId))
+      )].slice(0, 8);
+      if (!uids.length) throw new Error(`No Roblox games found for "${q}".`);
+      const hits = await wmFetchGamesBatch(uids);
+      if (!hits.length) throw new Error(`Could not load game details for "${q}".`);
+      return { mode: 'search', results: hits };
+    }
+
+    async function fetchRobloxGroupForSite(gid) {
+      const [info, icon, grpGames] = await Promise.all([
+        wmFetchJson(`https://groups.roproxy.com/v1/groups/${encodeURIComponent(gid)}`),
+        wmFetchJson(`https://thumbnails.roproxy.com/v1/groups/icons?groupIds=${encodeURIComponent(gid)}&size=150x150&format=Png&isCircular=false`),
+        wmFetchJson(`https://games.roproxy.com/v2/groups/${encodeURIComponent(gid)}/games?accessFilter=Public&limit=50&sortOrder=Desc`),
       ]);
-      const d = (detRes.data || [])[0];
-      if (!d) throw new Error('Could not load game details from Roblox.');
-      const rootPid = String(d.rootPlaceId || pid);
-      const thumbUrl = thRes?.data?.[0]?.thumbnails?.[0]?.imageUrl || icRes?.data?.[0]?.imageUrl || null;
+      if (!info || !info.id) throw new Error('Could not find that Roblox group. Check the link or ID.');
       return {
-        universe_id: Number(uid),
-        place_id: Number(rootPid),
-        name: d.name || 'Untitled',
-        genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
-        thumb_url: thumbUrl,
-        url: `https://www.roblox.com/games/${rootPid}`,
+        group_id: Number(info.id),
+        name: info.name || `Group ${info.id}`,
+        url: `https://www.roblox.com/communities/${info.id}`,
+        icon_url: (icon?.data?.[0]?.imageUrl && /^https:\/\//i.test(icon.data[0].imageUrl)) ? icon.data[0].imageUrl : null,
+        members: typeof info.memberCount === 'number' ? info.memberCount : null,
+        robloxOwner: info.owner ? info.owner.username : null,
+        robloxDesc: (info.description || '').trim(),
+        games: (grpGames?.data || []).length,
       };
     }
 
-    function bindSiteGames() {
-      if (sgBound) return;
-      sgBound = true;
-      const form = $('#sg-form');
-      if (!form) return;
-      form.addEventListener('submit', e => {
-        e.preventDefault();
-        if (!isFounder()) return;
-        const note = $('#sg-note');
-        const pid = placeId(form.link.value);
-        if (!pid) return say(note, 'Paste a valid Roblox game link (roblox.com/games/…) or numeric Place ID.', true);
-        const label = (form.label.value || '').trim() || 'RUSHED';
+    async function loadSiteGroups() {
+      const r = await sb.from('site_groups').select('*').order('created_at', { ascending: true });
+      siteGroupsErr = r.error ? r.error.message : null;
+      siteGroups = r.error ? [] : (r.data || []);
+    }
 
-        busy($('button[type=submit]', form), async () => {
-          try {
-            say(note, 'Looking up game on Roblox…');
-            const info = await fetchRobloxGameForSite(pid);
-            const row = { ...info, label };
-            const ok = await run(
-              sb.from('site_games').upsert(row, { onConflict: 'universe_id' }),
-              `Published "${info.name}" to the website!`
-            );
-            if (ok) {
-              form.link.value = '';
-              say(note, `Published "${info.name}"! It goes live on the RUSHED website within 15 seconds.`);
+    async function wmLoadCatalog(force = false) {
+      const key = [
+        siteGroups.map(g => g.group_id).join(','),
+        siteGames.map(g => g.universe_id).join(','),
+        hiddenSiteGames.map(g => g.universe_id).join(','),
+      ].join('|');
+      if (!force && wmCatalogKey === key) return;
+      if (wmCatalogLoading) return wmCatalogLoading;
+
+      wmCatalogLoading = (async () => {
+        const hint = $('#wm-sync-hint');
+        if (hint) hint.textContent = 'Loading live Roblox catalog…';
+        try {
+          const gids = siteGroups.map(g => String(g.group_id));
+          const iconMap = new Map();
+          for (const batch of wmChunk(gids, 100)) {
+            const ic = await wmFetchJson(`https://thumbnails.roproxy.com/v1/groups/icons?groupIds=${encodeURIComponent(batch.join(','))}&size=150x150&format=Png&isCircular=false`);
+            for (const item of ((ic && ic.data) || [])) {
+              if (item?.targetId && item?.imageUrl && /^https:\/\//i.test(item.imageUrl)) {
+                iconMap.set(String(item.targetId), item.imageUrl);
+              }
             }
-          } catch (err) {
-            say(note, err?.message || 'Could not add that game. Check the link and try again.', true);
           }
+
+          const nextGroupGames = new Map();
+          const allUids = new Set([
+            ...CODE_EXTRA_GAMES.map(x => String(x.universeId)),
+            ...siteGames.map(x => String(x.universe_id)),
+            ...hiddenSiteGames.map(x => String(x.universe_id)),
+          ]);
+
+          for (let i = 0; i < siteGroups.length; i++) {
+            const grp = siteGroups[i];
+            const gid = String(grp.group_id);
+            const [gInfo, gGames] = await Promise.all([
+              wmFetchJson(`https://groups.roproxy.com/v1/groups/${encodeURIComponent(gid)}`),
+              wmFetchJson(`https://games.roproxy.com/v2/groups/${encodeURIComponent(gid)}/games?accessFilter=Public&limit=50&sortOrder=Desc`),
+            ]);
+            const rawGames = (gGames && Array.isArray(gGames.data)) ? gGames.data : [];
+            wmGroupMeta.set(gid, {
+              members: typeof gInfo?.memberCount === 'number' ? gInfo.memberCount : null,
+              gamesCount: rawGames.length,
+              iconUrl: iconMap.get(gid) || (/^https:\/\//i.test(grp.icon_url || '') ? grp.icon_url : null),
+              robloxOwner: gInfo?.owner?.username || null,
+            });
+            for (const rg of rawGames) {
+              const uid = String(rg.id || '');
+              if (!uid) continue;
+              allUids.add(uid);
+              if (!nextGroupGames.has(uid)) {
+                const rootPid = rg.rootPlace?.id ? String(rg.rootPlace.id) : '';
+                nextGroupGames.set(uid, {
+                  universeId: uid,
+                  placeId: rootPid,
+                  name: rg.name || 'Untitled',
+                  groupId: gid,
+                  groupName: gInfo?.name || grp.name || `Group #${gid}`,
+                  url: rootPid ? `https://www.roblox.com/games/${rootPid}` : `https://www.roblox.com/communities/${gid}`,
+                });
+              }
+            }
+          }
+          wmGroupGames = nextGroupGames;
+          await wmFetchGamesBatch([...allUids]);
+          wmCatalogKey = key;
+          if (hint) hint.textContent = `Synced with Supabase & Roblox · ${siteGroups.length} groups`;
+        } finally {
+          wmCatalogLoading = null;
+        }
+      })();
+      await wmCatalogLoading;
+    }
+
+    function wmBuildUnifiedGames() {
+      const activeDbMap = new Map(siteGames.map(r => [String(r.universe_id), r]));
+      const hiddenDbMap = new Map(hiddenSiteGames.map(r => [String(r.universe_id), r]));
+      const codeMap = new Map(CODE_EXTRA_GAMES.map(x => [String(x.universeId), x]));
+
+      const allUids = new Set([
+        ...activeDbMap.keys(),
+        ...codeMap.keys(),
+        ...wmGroupGames.keys(),
+        ...hiddenDbMap.keys(),
+      ]);
+
+      const items = [];
+      for (const uid of allUids) {
+        const dbRow = activeDbMap.get(uid) || null;
+        const hiddenRow = hiddenDbMap.get(uid) || null;
+        const codeEntry = codeMap.get(uid) || null;
+        const groupEntry = wmGroupGames.get(uid) || null;
+        const live = wmLiveGames.get(uid) || null;
+
+        const isHidden = !!hiddenRow;
+        const isCode = !!codeEntry;
+        const isGroup = !!groupEntry;
+        const isDashboard = !!dbRow;
+        const isDashboardOnly = isDashboard && !isCode && !isGroup;
+
+        let source = 'group';
+        if (isHidden) source = 'hidden';
+        else if (isDashboard) source = 'dashboard';
+        else if (isCode) source = 'code';
+        else if (isGroup) source = 'group';
+
+        const baseOrigin = isCode ? 'Code' : isGroup ? `Group · ${groupEntry.groupName}` : isDashboard ? 'Dashboard' : 'Site';
+        const placeIdVal = (live && live.placeId) || (dbRow && String(dbRow.place_id || '')) || (hiddenRow && String(hiddenRow.place_id || '')) || (codeEntry && codeEntry.placeId) || (groupEntry && groupEntry.placeId) || '';
+        const urlVal = (live && live.url && live.url !== '#')
+          ? live.url
+          : (dbRow && /^https:\/\//i.test(dbRow.url || '') ? dbRow.url
+            : hiddenRow && /^https:\/\//i.test(hiddenRow.url || '') ? hiddenRow.url
+            : codeEntry && codeEntry.url ? codeEntry.url
+            : placeIdVal ? `https://www.roblox.com/games/${placeIdVal}` : '#');
+
+        items.push({
+          universeId: uid,
+          placeId: placeIdVal,
+          name: (live && live.name) || (dbRow && dbRow.name) || (hiddenRow && hiddenRow.name) || (codeEntry && codeEntry.name) || (groupEntry && groupEntry.name) || `Game #${uid}`,
+          label: (dbRow && dbRow.label) || (codeEntry && codeEntry.label) || (groupEntry && groupEntry.groupName) || 'RUSHED',
+          genre: (live && live.genre) || (dbRow && dbRow.genre) || (hiddenRow && hiddenRow.genre) || 'Roblox',
+          thumbUrl: (live && live.thumbUrl) || (dbRow && dbRow.thumb_url) || (hiddenRow && hiddenRow.thumb_url) || null,
+          url: urlVal,
+          playing: live ? live.playing : null,
+          visits: live ? live.visits : null,
+          source,
+          baseOrigin,
+          isHidden,
+          isCode,
+          isGroup,
+          isDashboard,
+          isDashboardOnly,
+          groupId: groupEntry ? groupEntry.groupId : null,
+          groupName: groupEntry ? groupEntry.groupName : null,
+          dbRow,
+          hiddenRow,
+          createdAt: (dbRow && dbRow.created_at) || (hiddenRow && hiddenRow.created_at) || null,
         });
+      }
+
+      return items.sort((a, b) => {
+        if (a.isHidden !== b.isHidden) return a.isHidden ? 1 : -1;
+        const pDiff = (b.playing ?? -1) - (a.playing ?? -1);
+        if (pDiff !== 0) return pDiff;
+        const vDiff = (b.visits ?? -1) - (a.visits ?? -1);
+        if (vDiff !== 0) return vDiff;
+        return a.name.localeCompare(b.name);
       });
     }
 
-    function renderSiteGames() {
-      if (!isFounder()) return;
-      bindSiteGames();
+    function paintWmStats(catalog) {
+      const items = catalog || wmBuildUnifiedGames();
+      const liveGames = items.filter(x => !x.isHidden);
+      const setTxt = (sel, val) => { const n = $(sel); if (n) n.textContent = String(val); };
+      setTxt('#wm-st-groups', siteGroups.length);
+      setTxt('#wm-st-live-games', liveGames.length);
+      setTxt('#wm-st-dash-games', siteGames.length);
+      setTxt('#wm-st-hidden-games', hiddenSiteGames.length);
+      setTxt('#wm-tab-cnt-games', liveGames.length);
+      setTxt('#wm-tab-cnt-groups', siteGroups.length);
+    }
+
+    function setWmTab(tab) {
+      wmActiveTab = tab === 'groups' ? 'groups' : 'games';
+      $$('#wm-tabs button[data-wm-tab]').forEach(btn => {
+        const on = btn.dataset.wmTab === wmActiveTab;
+        btn.setAttribute('aria-pressed', String(on));
+        btn.setAttribute('aria-selected', String(on));
+      });
+      $$('[data-wm-panel]').forEach(p => { p.hidden = p.dataset.wmPanel !== wmActiveTab; });
+    }
+
+    async function wmPublishGame(gameInfo, rawLabel) {
+      const note = $('#sg-note');
+      let label = String(rawLabel || '').trim() || 'RUSHED';
+      if (label === HIDDEN_GAME_LABEL) label = 'RUSHED';
+      const row = {
+        universe_id: Number(gameInfo.universeId),
+        place_id: Number(gameInfo.placeId || 0),
+        name: (gameInfo.name || 'Untitled').slice(0, 120),
+        label: label.slice(0, 40),
+        url: /^https:\/\//i.test(gameInfo.url || '') ? gameInfo.url : `https://www.roblox.com/games/${gameInfo.placeId || ''}`,
+        genre: (gameInfo.genre || 'Roblox').slice(0, 60),
+        thumb_url: /^https:\/\//i.test(gameInfo.thumbUrl || '') ? gameInfo.thumbUrl : null,
+      };
+      const ok = await run(
+        sb.from('site_games').upsert(row, { onConflict: 'universe_id' }),
+        `Published "${row.name}" to the website!`
+      );
+      if (ok) {
+        sgPreviewGame = null;
+        sgSearchHits = [];
+        const qIn = $('#sg-query');
+        if (qIn) qIn.value = '';
+        paintSgPreview();
+        say(note, `Published "${row.name}"! It goes live on the RUSHED website within 15 seconds.`);
+      }
+      return ok;
+    }
+
+    async function wmRemoveGame(item) {
+      const msg = item.isDashboardOnly
+        ? `Remove "${item.name}" from the website?`
+        : `Hide "${item.name}" from the website? (${item.baseOrigin} — you can restore it in 1 click anytime from the Hidden filter.)`;
+      if (!confirm(msg)) return;
+      if (item.isDashboardOnly && item.dbRow) {
+        await run(sb.from('site_games').delete().eq('id', item.dbRow.id), `Removed "${item.name}" from the website.`);
+      } else {
+        const row = {
+          universe_id: Number(item.universeId),
+          place_id: Number(item.placeId || 0),
+          name: (item.name || 'Untitled').slice(0, 120),
+          label: HIDDEN_GAME_LABEL,
+          url: /^https:\/\//i.test(item.url || '') ? item.url : `https://www.roblox.com/games/${item.placeId || ''}`,
+          genre: (item.genre || 'Roblox').slice(0, 60),
+          thumb_url: /^https:\/\//i.test(item.thumbUrl || '') ? item.thumbUrl : null,
+        };
+        await run(sb.from('site_games').upsert(row, { onConflict: 'universe_id' }), `Hidden "${item.name}" from the website. Restore anytime under Hidden.`);
+      }
+    }
+
+    async function wmRestoreGame(item) {
+      if (!item.hiddenRow) return;
+      if (item.isCode || item.isGroup) {
+        await run(sb.from('site_games').delete().eq('id', item.hiddenRow.id), `Restored "${item.name}" back to the website!`);
+      } else {
+        await run(sb.from('site_games').update({ label: 'RUSHED' }).eq('id', item.hiddenRow.id), `Restored "${item.name}" back to the website!`);
+      }
+    }
+
+    function paintSgPreview() {
+      const box = $('#sg-preview');
+      const clearBtn = $('#sg-clear-btn');
+      const qVal = ($('#sg-query')?.value || '').trim();
+      if (clearBtn) clearBtn.hidden = !qVal && !sgPreviewGame && !sgSearchHits.length;
+      if (!box) return;
+
+      if (sgPreviewGame) {
+        const g = sgPreviewGame;
+        const alreadyHidden = hiddenSiteGames.some(x => String(x.universe_id) === String(g.universeId));
+        const alreadyActive = siteGames.some(x => String(x.universe_id) === String(g.universeId));
+        box.hidden = false;
+        box.replaceChildren(
+          el('div', { class: 'wm-preview-card' },
+            g.thumbUrl && /^https:\/\//i.test(g.thumbUrl)
+              ? el('img', { class: 'wm-preview-thumb', src: g.thumbUrl, alt: g.name })
+              : el('div', { class: 'wm-preview-thumb', style: 'display:grid;place-items:center;font-size:11px;color:var(--faint)' }, 'No thumb'),
+            el('div', { class: 'wm-preview-body' },
+              el('div', { class: 'row-btns', style: 'align-items:center;gap:6px' },
+                el('b', {}, g.name),
+                alreadyHidden ? pill('src-hidden', 'Currently Hidden') : alreadyActive ? pill('src-dashboard', 'Already in Dashboard') : pill('approved', 'Ready to Publish')),
+              el('div', { class: 'wm-meta' },
+                el('span', {}, el('b', {}, fmt(g.playing)), ' Playing'),
+                el('span', {}, el('b', {}, fmt(g.visits)), ' Visits'),
+                el('span', {}, g.genre || 'Roblox'),
+                g.creatorName ? el('span', {}, `by ${g.creatorName}`) : ''),
+              el('span', { class: 'hint' }, `Place #${g.placeId || '—'} · Universe #${g.universeId}`)),
+            el('div', { class: 'row-btns' },
+              el('button', {
+                type: 'button',
+                class: 'btn btn-red btn-sm',
+                onclick: ev => busy(ev.currentTarget, () => wmPublishGame(g, $('#sg-label')?.value))
+              }, alreadyHidden ? 'RESTORE & PUBLISH ↗' : 'PUBLISH TO SITE ↗'),
+              el('a', { class: 'btn btn-ghost btn-sm', href: g.url, target: '_blank', rel: 'noopener noreferrer' }, 'ROBLOX ↗')))
+        );
+        return;
+      }
+
+      if (sgSearchHits.length) {
+        box.hidden = false;
+        box.replaceChildren(
+          el('div', { class: 'box-head' },
+            el('b', {}, `Roblox Search Results (${sgSearchHits.length})`),
+            el('span', { class: 'hint' }, 'Pick a game to preview or add directly')),
+          el('div', { class: 'wm-search-list' },
+            sgSearchHits.map(g => el('div', { class: 'wm-pick-row' },
+              g.thumbUrl && /^https:\/\//i.test(g.thumbUrl)
+                ? el('img', { src: g.thumbUrl, alt: g.name, loading: 'lazy' })
+                : '',
+              el('div', { class: 'wm-pick-info' },
+                el('b', {}, g.name),
+                el('small', {}, `${fmt(g.playing)} playing · ${fmt(g.visits)} visits · ${g.genre || 'Roblox'}${g.creatorName ? ` · by ${g.creatorName}` : ''}`)),
+              el('div', { class: 'row-btns' },
+                el('button', {
+                  type: 'button',
+                  class: 'btn btn-ghost btn-sm',
+                  onclick: () => { sgPreviewGame = g; sgSearchHits = []; paintSgPreview(); }
+                }, 'PREVIEW'),
+                el('button', {
+                  type: 'button',
+                  class: 'btn btn-red btn-sm',
+                  onclick: ev => busy(ev.currentTarget, () => wmPublishGame(g, $('#sg-label')?.value))
+                }, 'ADD ↗')))))
+        );
+        return;
+      }
+
+      box.hidden = true;
+      box.replaceChildren();
+    }
+
+    function paintSgrPreview() {
+      const box = $('#sgr-preview');
+      if (!box) return;
+      if (!sgrPreviewGroup) {
+        box.hidden = true;
+        box.replaceChildren();
+        return;
+      }
+      const g = sgrPreviewGroup;
+      const exists = siteGroups.some(x => String(x.group_id) === String(g.group_id));
+      box.hidden = false;
+      box.replaceChildren(
+        el('div', { class: 'wm-preview-card' },
+          g.icon_url && /^https:\/\//i.test(g.icon_url)
+            ? el('img', { class: 'wm-group-icon', src: g.icon_url, alt: g.name })
+            : el('div', { class: 'wm-group-fallback' }, (g.name || '?').charAt(0).toUpperCase()),
+          el('div', { class: 'wm-preview-body' },
+            el('div', { class: 'row-btns', style: 'align-items:center;gap:6px' },
+              el('b', {}, g.name),
+              pill(exists ? 'talking' : 'approved', exists ? 'Already on site (will update)' : 'New group')),
+            el('div', { class: 'wm-meta' },
+              el('span', {}, `Group #${g.group_id}`),
+              g.members != null ? el('span', {}, el('b', {}, Number(g.members).toLocaleString()), ' Members') : '',
+              g.games != null ? el('span', {}, el('b', {}, g.games), ` Public ${g.games === 1 ? 'Game' : 'Games'}`) : '',
+              g.robloxOwner ? el('span', {}, `Owner: @${g.robloxOwner}`) : ''),
+            g.robloxDesc ? el('p', { class: 'wm-group-desc' }, g.robloxDesc) : ''))
+      );
+    }
+
+    function sgrResetEdit() {
+      sgrEditingGroup = null;
+      sgrPreviewGroup = null;
+      const form = $('#sgr-form');
+      if (form) form.reset();
+      if ($('#sgr-form-title')) $('#sgr-form-title').textContent = 'Add a Group to the Website';
+      if ($('#sgr-form-hint')) $('#sgr-form-hint').textContent = 'Live preview · Founder only';
+      if ($('#sgr-submit-btn')) $('#sgr-submit-btn').textContent = 'ADD GROUP TO SITE ↗';
+      if ($('#sgr-cancel-edit')) $('#sgr-cancel-edit').hidden = true;
+      paintSgrPreview();
+    }
+
+    async function wmStartEditGroup(g) {
+      sgrEditingGroup = g;
+      const form = $('#sgr-form');
+      if (!form) return;
+      setWmTab('groups');
+      form.link.value = g.url || `https://www.roblox.com/communities/${g.group_id}`;
+      form.owner.value = g.owner || '';
+      form.description.value = g.description || '';
+      if ($('#sgr-form-title')) $('#sgr-form-title').textContent = `Edit Group — ${g.name}`;
+      if ($('#sgr-form-hint')) $('#sgr-form-hint').textContent = `Editing Group #${g.group_id}`;
+      if ($('#sgr-submit-btn')) $('#sgr-submit-btn').textContent = 'SAVE GROUP CHANGES ↗';
+      if ($('#sgr-cancel-edit')) $('#sgr-cancel-edit').hidden = false;
+      const meta = wmGroupMeta.get(String(g.group_id));
+      sgrPreviewGroup = {
+        group_id: Number(g.group_id),
+        name: g.name,
+        url: g.url,
+        icon_url: (meta && meta.iconUrl) || g.icon_url || null,
+        members: meta ? meta.members : null,
+        games: meta ? meta.gamesCount : null,
+        robloxOwner: meta ? meta.robloxOwner : g.owner || null,
+        robloxDesc: g.description || '',
+      };
+      paintSgrPreview();
+      say($('#sgr-note'), `Editing "${g.name}". Update Lead or Description and click SAVE GROUP CHANGES.`);
+      form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function wmRefreshAllGroupLogos(btn) {
+      const note = $('#sgr-logos-note');
+      if (!siteGroups.length) {
+        if (note) { note.hidden = false; say(note, 'No groups in site_groups to refresh.', true); }
+        return;
+      }
+      await busy(btn, async () => {
+        if (note) { note.hidden = false; say(note, `Fetching fresh Roblox logos for ${siteGroups.length} groups…`); }
+        const gids = siteGroups.map(g => String(g.group_id));
+        const iconMap = new Map();
+        for (const batch of wmChunk(gids, 100)) {
+          const ic = await wmFetchJson(`https://thumbnails.roproxy.com/v1/groups/icons?groupIds=${encodeURIComponent(batch.join(','))}&size=150x150&format=Png&isCircular=false`);
+          for (const item of ((ic && ic.data) || [])) {
+            if (item?.targetId && item?.imageUrl && /^https:\/\//i.test(item.imageUrl)) {
+              iconMap.set(String(item.targetId), item.imageUrl);
+            }
+          }
+        }
+        let saved = 0, failed = 0;
+        for (const g of siteGroups) {
+          const freshUrl = iconMap.get(String(g.group_id));
+          if (!freshUrl) continue;
+          const { error } = await sb.from('site_groups').update({ icon_url: freshUrl }).eq('id', g.id);
+          if (error) failed++;
+          else saved++;
+        }
+        await loadSiteGroups();
+        for (const [gid, url] of iconMap.entries()) {
+          const cur = wmGroupMeta.get(gid) || {};
+          wmGroupMeta.set(gid, { ...cur, iconUrl: url });
+        }
+        paintSiteGroups();
+        const msg = failed
+          ? `Saved ${saved}/${siteGroups.length} group logos (${failed} failed).`
+          : `Refreshed & saved ${saved}/${siteGroups.length} group logos to Supabase!`;
+        if (note) say(note, msg, failed > 0);
+        toast(msg, failed > 0);
+      });
+    }
+
+    function bindWebsiteManager() {
+      if (wmBound) return;
+      wmBound = true;
+
+      // Sub-tab switching
+      $$('#wm-tabs button[data-wm-tab]').forEach(btn => {
+        btn.addEventListener('click', () => setWmTab(btn.dataset.wmTab));
+      });
+
+      // Games tab: Add Game search/preview & submit
+      const sgForm = $('#sg-form');
+      const sgQuery = $('#sg-query');
+      const sgLookupBtn = $('#sg-lookup-btn');
+      const sgClearBtn = $('#sg-clear-btn');
+      const sgNote = $('#sg-note');
+
+      const runGameLookup = async triggerBtn => {
+        const raw = (sgQuery?.value || '').trim();
+        if (!raw) return say(sgNote, 'Paste a Roblox game link, Place ID, Universe ID, or type a game name.', true);
+        await busy(triggerBtn, async () => {
+          try {
+            say(sgNote, 'Searching Roblox via RoProxy…');
+            sgPreviewGame = null;
+            sgSearchHits = [];
+            const res = await wmLookupGameInput(raw);
+            if (res.mode === 'single') {
+              sgPreviewGame = res.game;
+              say(sgNote, `Found "${res.game.name}". Confirm badge label and click PUBLISH TO SITE.`);
+            } else {
+              sgSearchHits = res.results;
+              say(sgNote, `Found ${res.results.length} matching Roblox ${res.results.length === 1 ? 'game' : 'games'}. Pick one below.`);
+            }
+            paintSgPreview();
+          } catch (err) {
+            sgPreviewGame = null;
+            sgSearchHits = [];
+            paintSgPreview();
+            say(sgNote, err?.message || 'Could not look up that game on Roblox.', true);
+          }
+        });
+      };
+
+      if (sgLookupBtn) sgLookupBtn.addEventListener('click', () => runGameLookup(sgLookupBtn));
+      if (sgClearBtn) sgClearBtn.addEventListener('click', () => {
+        if (sgQuery) sgQuery.value = '';
+        sgPreviewGame = null;
+        sgSearchHits = [];
+        say(sgNote, '');
+        paintSgPreview();
+      });
+      if (sgQuery) sgQuery.addEventListener('input', () => {
+        sgPreviewGame = null;
+        if (sgClearBtn) sgClearBtn.hidden = !sgQuery.value.trim() && !sgSearchHits.length;
+      });
+      if (sgForm) sgForm.addEventListener('submit', e => {
+        e.preventDefault();
+        if (!isFounder()) return;
+        const submitBtn = $('#sg-submit-btn');
+        const label = ($('#sg-label')?.value || '').trim() || 'RUSHED';
+        if (sgPreviewGame) {
+          busy(submitBtn, () => wmPublishGame(sgPreviewGame, label));
+          return;
+        }
+        const raw = (sgQuery?.value || '').trim();
+        if (!raw) return say(sgNote, 'Enter a Roblox link, Place ID, Universe ID, or game name first.', true);
+        const isIdOrLink = !!(placeId(raw) || /^\d{4,}$/.test(raw));
+        if (!isIdOrLink) {
+          runGameLookup(sgLookupBtn || submitBtn);
+          return;
+        }
+        busy(submitBtn, async () => {
+          try {
+            say(sgNote, 'Looking up game on Roblox…');
+            const res = await wmLookupGameInput(raw);
+            if (res.mode === 'single') {
+              await wmPublishGame(res.game, label);
+            } else {
+              sgSearchHits = res.results;
+              paintSgPreview();
+              say(sgNote, `Found ${res.results.length} games — click ADD ↗ on the right one.`);
+            }
+          } catch (err) {
+            say(sgNote, err?.message || 'Could not add that game. Check the link and try again.', true);
+          }
+        });
+      });
+
+      // Games tab: catalog search, filter chips & refresh
+      const sgCatSearch = $('#sg-catalog-search');
+      if (sgCatSearch) sgCatSearch.addEventListener('input', () => {
+        sgSearchQuery = sgCatSearch.value.trim().toLowerCase();
+        paintSiteGames();
+      });
+      $$('#sg-filter-chips button[data-sg-filter]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          sgFilter = btn.dataset.sgFilter;
+          $$('#sg-filter-chips button[data-sg-filter]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+          paintSiteGames();
+        });
+      });
+      const sgRefreshBtn = $('#sg-refresh-catalog');
+      if (sgRefreshBtn) sgRefreshBtn.addEventListener('click', () => busy(sgRefreshBtn, async () => {
+        await loadAll();
+        await loadSiteGroups();
+        await wmLoadCatalog(true);
+        paintSiteGames();
+        paintSiteGroups();
+        toast('Website catalog refreshed from Roblox & Supabase.');
+      }));
+
+      // Groups tab: Add/Edit Group preview, submit, cancel, search & logo refresh
+      const sgrForm = $('#sgr-form');
+      const sgrPreviewBtn = $('#sgr-preview-btn');
+      const sgrCancelBtn = $('#sgr-cancel-edit');
+      const sgrNote = $('#sgr-note');
+
+      if (sgrPreviewBtn) sgrPreviewBtn.addEventListener('click', () => {
+        const gid = groupIdFrom(sgrForm?.link?.value);
+        if (!gid) return say(sgrNote, 'Paste a Roblox group link (roblox.com/communities/…) or numeric Group ID.', true);
+        busy(sgrPreviewBtn, async () => {
+          try {
+            say(sgrNote, 'Fetching group preview from Roblox…');
+            sgrPreviewGroup = await fetchRobloxGroupForSite(gid);
+            paintSgrPreview();
+            say(sgrNote, `Loaded "${sgrPreviewGroup.name}" (${sgrPreviewGroup.games} public ${sgrPreviewGroup.games === 1 ? 'game' : 'games'}).`);
+          } catch (err) {
+            sgrPreviewGroup = null;
+            paintSgrPreview();
+            say(sgrNote, err?.message || 'Could not preview that group.', true);
+          }
+        });
+      });
+
+      if (sgrCancelBtn) sgrCancelBtn.addEventListener('click', () => {
+        sgrResetEdit();
+        say(sgrNote, '');
+      });
+
+      if (sgrForm) sgrForm.addEventListener('submit', e => {
+        e.preventDefault();
+        if (!isFounder()) return;
+        const gid = groupIdFrom(sgrForm.link.value);
+        if (!gid) return say(sgrNote, 'Paste a Roblox group link (roblox.com/communities/…) or the numeric Group ID.', true);
+        busy($('#sgr-submit-btn'), async () => {
+          try {
+            say(sgrNote, 'Looking up group on Roblox…');
+            let info;
+            try {
+              info = await fetchRobloxGroupForSite(gid);
+            } catch (lookupErr) {
+              const existing = siteGroups.find(x => String(x.group_id) === String(gid));
+              if (!existing) throw lookupErr;
+              info = {
+                group_id: Number(existing.group_id),
+                name: existing.name,
+                url: existing.url || `https://www.roblox.com/communities/${gid}`,
+                icon_url: existing.icon_url || null,
+                games: wmGroupMeta.get(String(gid))?.gamesCount ?? 0,
+              };
+            }
+            const existing = siteGroups.find(x => String(x.group_id) === String(gid));
+            const row = {
+              group_id: info.group_id,
+              name: info.name,
+              url: info.url,
+              icon_url: info.icon_url || (existing && existing.icon_url) || null,
+              owner: sgrForm.owner.value.trim() || null,
+              description: sgrForm.description.value.trim() || null,
+            };
+            const { error } = await sb.from('site_groups').upsert(row, { onConflict: 'group_id' });
+            if (error) return say(sgrNote, friendly(error), true);
+            const wasEditing = !!sgrEditingGroup;
+            sgrResetEdit();
+            const okMsg = wasEditing
+              ? `Saved changes for "${info.name}". Live site updates within 15 seconds.`
+              : `Added "${info.name}" (${info.games} public ${info.games === 1 ? 'game' : 'games'}). Live site updates within 15 seconds.`;
+            say(sgrNote, okMsg);
+            toast(wasEditing ? `Updated "${info.name}".` : `Added "${info.name}" to the website.`);
+            await loadSiteGroups();
+            wmCatalogKey = '';
+            await wmLoadCatalog(true);
+            paintSiteGroups();
+            paintSiteGames();
+          } catch (err) {
+            say(sgrNote, err?.message || 'Could not save that group. Check the link and try again.', true);
+          }
+        });
+      });
+
+      const sgrSearch = $('#sgr-search');
+      if (sgrSearch) sgrSearch.addEventListener('input', () => {
+        sgrSearchQuery = sgrSearch.value.trim().toLowerCase();
+        paintSiteGroups();
+      });
+
+      const sgrRefreshLogosBtn = $('#sgr-refresh-logos');
+      if (sgrRefreshLogosBtn) sgrRefreshLogosBtn.addEventListener('click', () => wmRefreshAllGroupLogos(sgrRefreshLogosBtn));
+    }
+
+    function paintSiteGames() {
       const list = $('#sg-list');
       const empty = $('#sg-empty');
       const count = $('#sg-count');
@@ -2560,127 +3257,178 @@ grant insert, update, delete on public.site_games to authenticated;`;
                 }
               }, 'COPY SETUP SQL')))
         );
-        empty.hidden = true;
+        if (empty) empty.hidden = true;
         return;
       }
 
-      if (count) count.textContent = `${siteGames.length} ${siteGames.length === 1 ? 'game' : 'games'}`;
-      list.replaceChildren(...siteGames.map(g => {
-        const href = /^https:\/\//i.test(g.url || '') ? g.url : `https://www.roblox.com/games/${g.place_id}`;
-        return el('article', { class: 'sub approved' },
-          el('div', { class: 'sub-top' },
-            pill('approved', g.label || 'RUSHED'),
-            el('span', {}, `${g.genre || 'Roblox'} · ${ago(g.created_at)}`)),
-          g.thumb_url && /^https:\/\//i.test(g.thumb_url)
-            ? el('img', { src: g.thumb_url, alt: g.name, loading: 'lazy', style: 'width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;margin:8px 0' })
-            : '',
+      const catalog = wmBuildUnifiedGames();
+      paintWmStats(catalog);
+
+      // Update source chip counts
+      const counts = {
+        all: catalog.length,
+        dashboard: catalog.filter(x => !x.isHidden && x.source === 'dashboard').length,
+        code: catalog.filter(x => !x.isHidden && x.isCode).length,
+        group: catalog.filter(x => !x.isHidden && x.isGroup).length,
+        hidden: catalog.filter(x => x.isHidden).length,
+      };
+      const chipLabels = { all: 'All', dashboard: 'Dashboard', code: 'Code', group: 'From Groups', hidden: 'Hidden' };
+      $$('#sg-filter-chips button[data-sg-filter]').forEach(btn => {
+        const key = btn.dataset.sgFilter;
+        btn.textContent = `${chipLabels[key] || key} (${counts[key] ?? 0})`;
+      });
+
+      const filtered = catalog.filter(g => {
+        if (sgFilter === 'dashboard' && (g.isHidden || g.source !== 'dashboard')) return false;
+        if (sgFilter === 'code' && (g.isHidden || !g.isCode)) return false;
+        if (sgFilter === 'group' && (g.isHidden || !g.isGroup)) return false;
+        if (sgFilter === 'hidden' && !g.isHidden) return false;
+        if (sgSearchQuery) {
+          const hay = `${g.name} ${g.universeId} ${g.placeId} ${g.genre} ${g.label} ${g.groupName || ''} ${g.baseOrigin}`.toLowerCase();
+          if (!hay.includes(sgSearchQuery)) return false;
+        }
+        return true;
+      });
+
+      if (count) count.textContent = `${filtered.length} of ${catalog.length} ${catalog.length === 1 ? 'game' : 'games'}`;
+
+      list.replaceChildren(...filtered.map(g => {
+        const href = /^https:\/\//i.test(g.url || '') ? g.url : `https://www.roblox.com/games/${g.placeId}`;
+        const pillCls = g.isHidden ? 'src-hidden' : g.source === 'dashboard' ? 'src-dashboard' : g.source === 'code' ? 'src-code' : 'src-group';
+        const pillTxt = g.isHidden ? `Hidden · ${g.baseOrigin}` : g.source === 'dashboard' ? `Dashboard · ${g.label}` : g.source === 'code' ? 'Code' : (g.groupName || 'Group');
+        return el('article', { class: `wm-card${g.isHidden ? ' is-hidden' : ''}` },
+          el('div', { class: 'wm-card-top' },
+            pill(pillCls, pillTxt),
+            el('span', { class: 'hint' }, g.genre || 'Roblox')),
+          el('div', { class: 'wm-card-thumb' },
+            g.thumbUrl && /^https:\/\//i.test(g.thumbUrl)
+              ? el('img', { src: g.thumbUrl, alt: g.name, loading: 'lazy' })
+              : g.name),
           el('h3', {}, g.name),
-          el('p', { class: 'hint' }, `Place #${g.place_id} · Universe #${g.universe_id}`),
+          el('div', { class: 'wm-meta' },
+            g.playing != null ? el('span', {}, el('b', {}, fmt(g.playing)), ' Playing') : '',
+            g.visits != null ? el('span', {}, el('b', {}, fmt(g.visits)), ' Visits') : '',
+            el('span', {}, `Universe #${g.universeId}`),
+            g.placeId ? el('span', {}, `Place #${g.placeId}`) : ''),
           el('div', { class: 'row-btns' },
             el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON ROBLOX ↗'),
-            el('button', {
-              type: 'button',
-              class: 'btn btn-ghost btn-sm',
-              onclick: () => run(sb.from('site_games').delete().eq('id', g.id), `Removed "${g.name}" from website.`)
-            }, 'REMOVE FROM WEBSITE'))
+            g.isHidden
+              ? el('button', {
+                  type: 'button',
+                  class: 'btn btn-ok btn-sm',
+                  onclick: ev => busy(ev.currentTarget, () => wmRestoreGame(g))
+                }, 'RESTORE TO SITE')
+              : el('button', {
+                  type: 'button',
+                  class: 'btn btn-danger btn-sm',
+                  onclick: ev => busy(ev.currentTarget, () => wmRemoveGame(g))
+                }, 'REMOVE FROM SITE'))
         );
       }));
-      empty.hidden = siteGames.length > 0;
+
+      if (empty) {
+        empty.hidden = filtered.length > 0;
+        empty.textContent = sgFilter === 'hidden'
+          ? 'No hidden games right now.'
+          : 'No games match this filter.';
+      }
     }
 
-    /* ---------- Website Groups (Founder-only; shown as branches on the public site) ---------- */
-    let siteGroups = [], siteGroupsErr = null, sgrBound = false;
-    const groupIdFrom = v => {
-      const t = String(v || '').trim();
-      const m = t.match(/(?:communities|groups)\/(\d{3,})/i) || t.match(/^(\d{3,})$/);
-      return m ? m[1] : null;
-    };
-    async function fetchRobloxGroupForSite(gid) {
-      const [info, icon, games] = await Promise.all([
-        fetch(`https://groups.roproxy.com/v1/groups/${encodeURIComponent(gid)}`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(`https://thumbnails.roproxy.com/v1/groups/icons?groupIds=${encodeURIComponent(gid)}&size=150x150&format=Png&isCircular=false`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(`https://games.roproxy.com/v2/groups/${encodeURIComponent(gid)}/games?accessFilter=Public&limit=50`, { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).catch(() => null),
-      ]);
-      if (!info || !info.id) throw new Error('Could not find that Roblox group. Check the link or ID.');
-      return {
-        group_id: Number(info.id),
-        name: info.name || `Group ${info.id}`,
-        url: `https://www.roblox.com/communities/${info.id}`,
-        icon_url: icon?.data?.[0]?.imageUrl || null,
-        members: info.memberCount,
-        robloxOwner: info.owner ? info.owner.username : null,
-        games: (games?.data || []).length,
-      };
-    }
-    async function loadSiteGroups() {
-      const r = await sb.from('site_groups').select('*').order('created_at', { ascending: true });
-      siteGroupsErr = r.error ? r.error.message : null;
-      siteGroups = r.error ? [] : r.data;
-    }
-    function bindSiteGroups() {
-      if (sgrBound) return;
-      sgrBound = true;
-      const form = $('#sgr-form');
-      if (!form) return;
-      form.addEventListener('submit', e => {
-        e.preventDefault();
-        if (!isFounder()) return;
-        const note = $('#sgr-note');
-        const gid = groupIdFrom(form.link.value);
-        if (!gid) return say(note, 'Paste a Roblox group link (roblox.com/communities/…) or the numeric Group ID.', true);
-        busy($('button[type=submit]', form), async () => {
-          try {
-            say(note, 'Looking up the group on Roblox…');
-            const info = await fetchRobloxGroupForSite(gid);
-            const row = { group_id: info.group_id, name: info.name, url: info.url, icon_url: info.icon_url,
-              owner: form.owner.value.trim() || null, description: form.description.value.trim() || null };
-            const { error } = await sb.from('site_groups').upsert(row, { onConflict: 'group_id' });
-            if (error) return say(note, friendly(error), true);
-            form.reset();
-            say(note, `Added "${info.name}" (${info.games} public ${info.games === 1 ? 'game' : 'games'}). It shows on the website within 10 minutes.`);
-            toast(`Added "${info.name}" to the website.`);
-            await loadSiteGroups(); paintSiteGroups();
-          } catch (err) {
-            say(note, err?.message || 'Could not add that group. Check the link and try again.', true);
-          }
-        });
-      });
-    }
     function paintSiteGroups() {
       const list = $('#sgr-list'), empty = $('#sgr-empty'), count = $('#sgr-count');
       if (!list) return;
+      paintWmStats();
+
       if (siteGroupsErr) {
-        count.textContent = 'Setup required';
+        if (count) count.textContent = 'Setup required';
         list.replaceChildren(el('p', { class: 'note err' }, `The site_groups table isn't set up in Supabase yet (${siteGroupsErr}). Run supabase/setup.sql in Supabase → SQL Editor.`));
-        empty.hidden = true;
+        if (empty) empty.hidden = true;
         return;
       }
-      count.textContent = `${siteGroups.length} ${siteGroups.length === 1 ? 'group' : 'groups'}`;
-      list.replaceChildren(...siteGroups.map(g => {
-        const href = /^https:\/\//i.test(g.url || '') ? g.url : `https://www.roblox.com/communities/${g.group_id}`;
-        return el('article', { class: 'sub approved' },
-          el('div', { class: 'sub-top' }, pill('approved', 'Branch'), el('span', {}, `Group #${g.group_id}`)),
-          el('div', { style: 'display:flex;gap:12px;align-items:center;margin:8px 0' },
-            /^https:\/\//i.test(g.icon_url || '') ? el('img', { src: g.icon_url, alt: '', loading: 'lazy', style: 'width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none' }) : '',
-            el('div', {}, el('h3', { style: 'margin:0' }, g.name), el('p', { class: 'hint', style: 'margin:2px 0 0' }, g.owner ? `Lead: @${g.owner}` : 'Lead: group owner'))),
-          g.description ? el('p', { class: 'hint' }, g.description) : '',
+
+      const filtered = siteGroups.filter(g => {
+        if (!sgrSearchQuery) return true;
+        const meta = wmGroupMeta.get(String(g.group_id));
+        const hay = `${g.name} ${g.group_id} ${g.owner || ''} ${meta?.robloxOwner || ''} ${g.description || ''}`.toLowerCase();
+        return hay.includes(sgrSearchQuery);
+      });
+
+      if (count) count.textContent = `${filtered.length} of ${siteGroups.length} ${siteGroups.length === 1 ? 'group' : 'groups'}`;
+
+      list.replaceChildren(...filtered.map(g => {
+        const gid = String(g.group_id);
+        const href = /^https:\/\//i.test(g.url || '') ? g.url : `https://www.roblox.com/communities/${gid}`;
+        const meta = wmGroupMeta.get(gid);
+        const iconUrl = (/^https:\/\//i.test(g.icon_url || '') ? g.icon_url : null) || (meta && meta.iconUrl) || null;
+        const isBuiltin = BUILTIN_GROUP_IDS.has(gid);
+        const leadText = g.owner ? `@${g.owner}` : (meta && meta.robloxOwner ? `@${meta.robloxOwner}` : 'group owner');
+        return el('article', { class: 'wm-card' },
+          el('div', { class: 'wm-card-top' },
+            pill(isBuiltin ? 'src-builtin' : 'src-dashboard', isBuiltin ? 'Built-in' : 'Dashboard'),
+            el('span', { class: 'hint' }, `Group #${gid}`)),
+          el('div', { class: 'wm-group-head' },
+            iconUrl
+              ? el('img', { class: 'wm-group-icon', src: iconUrl, alt: `${g.name} logo`, loading: 'lazy' })
+              : el('div', { class: 'wm-group-fallback' }, (g.name || '?').charAt(0).toUpperCase()),
+            el('div', { class: 'wm-group-info' },
+              el('h3', {}, g.name),
+              el('span', { class: 'hint' }, `Lead: ${leadText}`))),
+          el('div', { class: 'wm-meta' },
+            meta && meta.members != null ? el('span', {}, el('b', {}, Number(meta.members).toLocaleString()), ' Members') : '',
+            meta && meta.gamesCount != null ? el('span', {}, el('b', {}, meta.gamesCount), ` Public ${meta.gamesCount === 1 ? 'Game' : 'Games'}`) : '',
+            !iconUrl ? el('span', { style: 'color:var(--red)' }, 'Logo missing') : ''),
+          g.description ? el('p', { class: 'wm-group-desc' }, g.description) : '',
           el('div', { class: 'row-btns' },
-            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON ROBLOX ↗'),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async () => {
-              if (!confirm(`Remove "${g.name}" from the website? Its games will disappear from the site too. You can add it back any time.`)) return;
-              const { error } = await sb.from('site_groups').delete().eq('id', g.id);
-              if (error) return toast(friendly(error), true);
-              toast(`Removed "${g.name}". It leaves the website within 10 minutes.`);
-              await loadSiteGroups(); paintSiteGroups();
-            } }, 'REMOVE FROM WEBSITE')));
+            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'ROBLOX ↗'),
+            el('button', {
+              type: 'button',
+              class: 'btn btn-ghost btn-sm',
+              onclick: () => wmStartEditGroup(g)
+            }, 'EDIT'),
+            el('button', {
+              type: 'button',
+              class: 'btn btn-danger btn-sm',
+              onclick: async ev => {
+                if (!confirm(`Remove "${g.name}" (Group #${gid}) from the website? Its games will also leave the site immediately. You can add it back any time.`)) return;
+                await busy(ev.currentTarget, async () => {
+                  const { error } = await sb.from('site_groups').delete().eq('id', g.id);
+                  if (error) return toast(friendly(error), true);
+                  if (sgrEditingGroup && String(sgrEditingGroup.group_id) === gid) sgrResetEdit();
+                  toast(`Removed "${g.name}" from the website.`);
+                  await loadSiteGroups();
+                  wmCatalogKey = '';
+                  await wmLoadCatalog(true);
+                  paintSiteGroups();
+                  paintSiteGames();
+                });
+              }
+            }, 'REMOVE FROM SITE'))
+        );
       }));
-      empty.hidden = siteGroups.length > 0;
+
+      if (empty) {
+        empty.hidden = filtered.length > 0;
+        empty.textContent = siteGroups.length
+          ? 'No groups match that search.'
+          : 'No groups on the website yet. Paste a Roblox group link above to add one.';
+      }
     }
+
+    function renderSiteGames() {
+      if (!isFounder()) return;
+      bindWebsiteManager();
+      paintSiteGames();
+    }
+
     async function renderSiteGroups() {
       if (!isFounder()) return;
-      bindSiteGroups();
+      bindWebsiteManager();
       await loadSiteGroups();
       paintSiteGroups();
+      paintSiteGames();
+      await wmLoadCatalog(false);
+      paintSiteGroups();
+      paintSiteGames();
     }
 
     /* ---------- account ---------- */

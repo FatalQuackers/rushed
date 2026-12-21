@@ -9,7 +9,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '61'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '62'; // bump to make browsers fetch fresh CSS/JS
+const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
 const dashConfigText = existsSync(join(src, 'dashboard', 'config.js'))
@@ -61,12 +62,14 @@ const BRANCH_CONFIG = [
 const EXTRA_GAMES = [
   {
     universeId: '10615385321',
+    placeId: '94808001424784',
     name: '+1 Ninja Monkey Escape [W2🧑‍💻]',
     label: 'RUSHED',
     url: 'https://www.roblox.com/games/94808001424784/1-Ninja-Monkey-Escape',
   },
   {
     universeId: '9745798212',
+    placeId: '139574563597312',
     name: 'Push the Rock',
     label: 'RUSHED',
     url: 'https://www.roblox.com/games/139574563597312/Push-the-Rock',
@@ -81,6 +84,12 @@ const fmt = n => {
   if (a >= 1e3) return (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'K';
   return String(Math.round(v));
 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const chunk = (arr, size) => {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+};
 
 async function fetchJson(url, opts = {}) {
   const res = await fetch(url, {
@@ -88,14 +97,48 @@ async function fetchJson(url, opts = {}) {
     headers: { Accept: 'application/json', 'User-Agent': 'RUSHED-Site-Build/1.0', ...(opts.headers || {}) },
     signal: AbortSignal.timeout(12_000),
   });
-  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  if (!res.ok) {
+    const err = new Error(`${res.status} ${url}`);
+    err.status = res.status;
+    err.retryAfter = Number(res.headers.get('retry-after')) || 0;
+    throw err;
+  }
   return res.json();
+}
+
+async function fetchRobloxJson(url, opts = {}) {
+  const urls = [url];
+  if (/^https:\/\/[a-z0-9-]+\.roblox\.com\//i.test(url)) {
+    urls.push(url.replace(/\.roblox\.com\//i, '.roproxy.com/'));
+  }
+  let lastErr;
+  for (let uIdx = 0; uIdx < urls.length; uIdx++) {
+    const target = urls[uIdx];
+    const maxAttempts = uIdx === 0 ? 3 : 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        return await fetchJson(target, opts);
+      } catch (err) {
+        lastErr = err;
+        const status = err.status || 0;
+        const retryable = status === 429 || status >= 500 || status === 0;
+        if (!retryable) break;
+        if (attempt < maxAttempts - 1) {
+          const baseDelay = err.retryAfter > 0
+            ? Math.min(err.retryAfter * 1000, 4000)
+            : (status === 429 ? 600 : 350) * (attempt + 1);
+          await sleep(baseDelay + Math.floor(Math.random() * 180));
+        }
+      }
+    }
+  }
+  throw lastErr || new Error(`Failed to fetch ${url}`);
 }
 
 async function loadFoundersData() {
   const list = FOUNDERS.map(f => ({ ...f, userId: null, displayName: f.username, avatarUrl: null, bodyUrl: null, profileUrl: f.fallbackUrl }));
   try {
-    const res = await fetchJson('https://users.roblox.com/v1/usernames/users', {
+    const res = await fetchRobloxJson('https://users.roblox.com/v1/usernames/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ usernames: FOUNDERS.map(f => f.robloxUsername), excludeBannedUsers: false }),
@@ -112,13 +155,13 @@ async function loadFoundersData() {
       }
     }
     if (ids.length) {
-      const av = await fetchJson(`https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${ids.join(',')}&size=420x420&format=Png&isCircular=false`).catch(() => ({ data: [] }));
+      const av = await fetchRobloxJson(`https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${ids.join(',')}&size=420x420&format=Png&isCircular=false`).catch(() => ({ data: [] }));
       const avMap = new Map((av.data || []).map(x => [String(x.targetId), x.imageUrl]));
       for (const f of list) {
         if (f.userId && avMap.get(f.userId)) f.avatarUrl = avMap.get(f.userId);
       }
       // Full-body avatar for the big founder cards
-      const body = await fetchJson(`https://thumbnails.roblox.com/v1/users/avatar?userIds=${ids.join(',')}&size=720x720&format=Png&isCircular=false`).catch(() => ({ data: [] }));
+      const body = await fetchRobloxJson(`https://thumbnails.roblox.com/v1/users/avatar?userIds=${ids.join(',')}&size=720x720&format=Png&isCircular=false`).catch(() => ({ data: [] }));
       const bodyMap = new Map((body.data || []).filter(x => x.state === 'Completed').map(x => [String(x.targetId), x.imageUrl]));
       for (const f of list) {
         if (f.userId && bodyMap.get(f.userId)) f.bodyUrl = bodyMap.get(f.userId);
@@ -130,93 +173,142 @@ async function loadFoundersData() {
   return list;
 }
 
-async function loadGames(uids, branchName, branchUrl) {
-  if (!uids.length) return [];
-  const [det, votes, thumbs, icons] = await Promise.all([
-    fetchJson(`https://games.roblox.com/v1/games?universeIds=${uids.join(',')}`).catch(() => ({ data: [] })),
-    fetchJson(`https://games.roblox.com/v1/games/votes?universeIds=${uids.join(',')}`).catch(() => ({ data: [] })),
-    fetchJson(`https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${uids.join(',')}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`).catch(() => ({ data: [] })),
-    fetchJson(`https://thumbnails.roblox.com/v1/games/icons?universeIds=${uids.join(',')}&size=256x256&format=Png&isCircular=false`).catch(() => ({ data: [] })),
-  ]);
-  const vMap = new Map((votes.data || []).map(v => [String(v.id), v]));
-  const tMap = new Map((thumbs.data || []).map(t => [String(t.universeId), t.thumbnails?.[0]?.imageUrl || null]));
-  const iMap = new Map((icons.data || []).map(i => [String(i.targetId), i.imageUrl || null]));
-  return (det.data || []).map(d => {
-    const uid = String(d.id);
-    const v = vMap.get(uid) || {};
-    const up = Number(v.upVotes) || 0, down = Number(v.downVotes) || 0;
-    const likePct = up + down > 0 ? Math.round((up / (up + down)) * 100) : null;
-    return {
-      universeId: uid,
-      placeId: String(d.rootPlaceId),
-      name: d.name || 'Untitled',
-      genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
-      playing: Number(d.playing) || 0,
-      visits: Number(d.visits) || 0,
-      likePct,
-      thumbUrl: tMap.get(uid) || iMap.get(uid) || null,
-      iconUrl: iMap.get(uid) || null,
-      url: `https://www.roblox.com/games/${d.rootPlaceId}`,
-      branchName,
-      branchUrl,
-    };
-  }).sort((a, b) => b.playing - a.playing || b.visits - a.visits);
+async function loadGames(uids, branchName, branchUrl, branchId = null) {
+  const uniqueUids = [...new Set(uids.map(String).filter(Boolean))];
+  if (!uniqueUids.length) return [];
+  const allGames = [];
+  for (const batch of chunk(uniqueUids, 50)) {
+    const idParam = batch.join(',');
+    const [det, votes, thumbs, icons] = await Promise.all([
+      fetchRobloxJson(`https://games.roblox.com/v1/games?universeIds=${idParam}`).catch(() => ({ data: [] })),
+      fetchRobloxJson(`https://games.roblox.com/v1/games/votes?universeIds=${idParam}`).catch(() => ({ data: [] })),
+      fetchRobloxJson(`https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${idParam}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false`).catch(() => ({ data: [] })),
+      fetchRobloxJson(`https://thumbnails.roblox.com/v1/games/icons?universeIds=${idParam}&size=256x256&format=Png&isCircular=false`).catch(() => ({ data: [] })),
+    ]);
+    const vMap = new Map((votes.data || []).map(v => [String(v.id), v]));
+    const tMap = new Map((thumbs.data || []).map(t => [String(t.universeId), t.thumbnails?.[0]?.imageUrl || null]));
+    const iMap = new Map((icons.data || []).map(i => [String(i.targetId), i.imageUrl || null]));
+    for (const d of (det.data || [])) {
+      const uid = String(d.id);
+      const v = vMap.get(uid) || {};
+      const up = Number(v.upVotes) || 0, down = Number(v.downVotes) || 0;
+      const likePct = up + down > 0 ? Math.round((up / (up + down)) * 100) : null;
+      allGames.push({
+        universeId: uid,
+        placeId: String(d.rootPlaceId),
+        name: d.name || 'Untitled',
+        genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
+        playing: Number(d.playing) || 0,
+        visits: Number(d.visits) || 0,
+        likePct,
+        thumbUrl: tMap.get(uid) || iMap.get(uid) || null,
+        iconUrl: iMap.get(uid) || null,
+        url: `https://www.roblox.com/games/${d.rootPlaceId}`,
+        branchName,
+        branchUrl,
+        branchId,
+      });
+    }
+  }
+  return allGames.sort((a, b) => b.playing - a.playing || b.visits - a.visits);
 }
 
 async function loadSupabaseSiteGames() {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return [];
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { active: [], hiddenIds: new Set() };
   try {
     const rows = await fetchJson(
       `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/site_games?select=universe_id,place_id,name,label,url,genre,thumb_url&order=created_at.desc`,
       { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
     );
-    return Array.isArray(rows) ? rows.map(r => ({
-      universeId: String(r.universe_id),
-      placeId: String(r.place_id),
-      name: r.name || 'Untitled',
-      label: r.label || 'RUSHED',
-      url: r.url || `https://www.roblox.com/games/${r.place_id}`,
-      genre: r.genre || 'Roblox',
-      thumbUrl: r.thumb_url || null,
-      fromSiteGames: true,
-    })) : [];
+    if (!Array.isArray(rows)) return { active: [], hiddenIds: new Set() };
+    const hiddenIds = new Set();
+    const active = [];
+    for (const r of rows) {
+      const uid = String(r.universe_id || '');
+      if (!uid) continue;
+      if (r.label === HIDDEN_LABEL) {
+        hiddenIds.add(uid);
+      } else {
+        active.push({
+          universeId: uid,
+          placeId: String(r.place_id || ''),
+          name: r.name || 'Untitled',
+          label: r.label || 'RUSHED',
+          url: r.url || (r.place_id ? `https://www.roblox.com/games/${r.place_id}` : '#'),
+          genre: r.genre || 'Roblox',
+          thumbUrl: r.thumb_url || null,
+          fromSiteGames: true,
+        });
+      }
+    }
+    return { active, hiddenIds };
   } catch (err) {
     console.warn('[build] Could not fetch dashboard site_games from Supabase:', err.message);
-    return [];
+    return { active: [], hiddenIds: new Set() };
   }
 }
 
-async function loadExtraGames() {
-  const dbGames = await loadSupabaseSiteGames();
+async function loadExtraGames(activeDbGames, hiddenIds) {
+  const dbByUid = new Map(activeDbGames.map(g => [String(g.universeId), g]));
   const seen = new Set();
-  const combined = [...EXTRA_GAMES.map(x => ({ ...x, fromSiteGames: false })), ...dbGames]
-    .filter(x => x.universeId && !seen.has(String(x.universeId)) && seen.add(String(x.universeId)));
+  const combined = [];
+  for (const x of EXTRA_GAMES) {
+    const uid = String(x.universeId);
+    if (!uid || hiddenIds.has(uid) || seen.has(uid)) continue;
+    seen.add(uid);
+    const override = dbByUid.get(uid);
+    combined.push({
+      ...x,
+      label: (override && override.label) || x.label || 'RUSHED',
+      fromSiteGames: false,
+    });
+  }
+  for (const x of activeDbGames) {
+    const uid = String(x.universeId);
+    if (!uid || hiddenIds.has(uid) || seen.has(uid)) continue;
+    seen.add(uid);
+    combined.push(x);
+  }
+  if (!combined.length) return [];
+
   const out = [];
-  for (const x of combined) {
-    try {
-      const games = await loadGames([String(x.universeId)], x.label || 'RUSHED', x.url);
-      if (games.length) {
-        out.push(...games.map(g => ({ ...g, fromSiteGames: !!x.fromSiteGames })));
+  for (const batch of chunk(combined, 50)) {
+    const liveGames = await loadGames(batch.map(x => String(x.universeId)), 'RUSHED', '', null).catch(err => {
+      console.warn('[build] Could not batch-fetch extra games:', err.message);
+      return [];
+    });
+    const liveMap = new Map(liveGames.map(g => [String(g.universeId), g]));
+    for (const x of batch) {
+      const uid = String(x.universeId);
+      const live = liveMap.get(uid);
+      if (live) {
+        out.push({
+          ...live,
+          branchName: x.label || 'RUSHED',
+          branchUrl: x.url || live.url,
+          thumbUrl: live.thumbUrl || x.thumbUrl || null,
+          fromSiteGames: !!x.fromSiteGames,
+          branchId: null,
+        });
       } else {
-        throw new Error('no data');
+        console.warn(`[build] Using fallback data for extra game ${uid}`);
+        out.push({
+          universeId: uid,
+          placeId: x.placeId || '',
+          name: x.name || 'Untitled',
+          genre: x.genre || 'Roblox',
+          playing: 0,
+          visits: 0,
+          likePct: null,
+          thumbUrl: x.thumbUrl || null,
+          iconUrl: null,
+          url: x.url,
+          branchName: x.label || 'RUSHED',
+          branchUrl: x.url,
+          fromSiteGames: !!x.fromSiteGames,
+          branchId: null,
+        });
       }
-    } catch (err) {
-      console.warn(`[build] Could not fetch extra game ${x.universeId}:`, err.message);
-      out.push({
-        universeId: String(x.universeId),
-        placeId: x.placeId || '',
-        name: x.name || 'Untitled',
-        genre: x.genre || 'Roblox',
-        playing: 0,
-        visits: 0,
-        likePct: null,
-        thumbUrl: x.thumbUrl || null,
-        iconUrl: null,
-        url: x.url,
-        branchName: x.label || 'RUSHED',
-        branchUrl: x.url,
-        fromSiteGames: !!x.fromSiteGames,
-      });
     }
   }
   return out;
@@ -228,7 +320,7 @@ async function loadBranchConfig() {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return BRANCH_CONFIG;
   try {
     const rows = await fetchJson(
-      `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/site_groups?select=group_id,name,owner,description,url&order=created_at.asc`,
+      `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/site_groups?select=group_id,name,owner,description,url,icon_url&order=created_at.asc`,
       { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
     );
     if (!Array.isArray(rows)) throw new Error('unexpected answer');
@@ -244,6 +336,7 @@ async function loadBranchConfig() {
         displayOwner: (r.owner || '').trim() || undefined,
         fallbackDesc: known.fallbackDesc || 'One of the RUSHED dev groups.',
         fixedDesc: desc || undefined,
+        fallbackIconUrl: /^https:\/\//i.test(r.icon_url || '') ? r.icon_url : null,
       };
     });
   } catch (err) {
@@ -252,9 +345,30 @@ async function loadBranchConfig() {
   }
 }
 
-async function loadBranchesData() {
+async function loadBranchesData(hiddenIds) {
+  const configs = await loadBranchConfig();
+  if (!configs.length) return [];
+
+  // Batch ALL group icons in one thumbnails request (chunked by 100 for safety).
+  const iconMap = new Map();
+  for (const idBatch of chunk(configs.map(c => c.id), 100)) {
+    const ic = await fetchRobloxJson(
+      `https://thumbnails.roblox.com/v1/groups/icons?groupIds=${idBatch.join(',')}&size=150x150&format=Png&isCircular=false`
+    ).catch(err => {
+      console.warn('[build] Could not batch-fetch group icons:', err.message);
+      return { data: [] };
+    });
+    for (const item of (ic?.data || [])) {
+      if (item?.targetId && item?.imageUrl && /^https:\/\//i.test(item.imageUrl)) {
+        iconMap.set(String(item.targetId), item.imageUrl);
+      }
+    }
+  }
+
   const out = [];
-  for (const cfg of await loadBranchConfig()) {
+  for (let i = 0; i < configs.length; i++) {
+    if (i > 0) await sleep(160);
+    const cfg = configs[i];
     const branch = {
       id: cfg.id,
       url: cfg.url,
@@ -262,25 +376,33 @@ async function loadBranchesData() {
       owner: cfg.fallbackOwner,
       description: cfg.fixedDesc || cfg.fallbackDesc,
       members: null,
-      iconUrl: null,
+      iconUrl: iconMap.get(cfg.id) || cfg.fallbackIconUrl || null,
       games: [],
     };
-    try {
-      const [g, ic, gm] = await Promise.all([
-        fetchJson(`https://groups.roblox.com/v1/groups/${cfg.id}`),
-        fetchJson(`https://thumbnails.roblox.com/v1/groups/icons?groupIds=${cfg.id}&size=150x150&format=Png&isCircular=false`).catch(() => ({ data: [] })),
-        fetchJson(`https://games.roblox.com/v2/groups/${cfg.id}/games?accessFilter=Public&limit=50&sortOrder=Desc`).catch(() => ({ data: [] })),
-      ]);
-      if (g?.name) branch.name = g.name;
-      if (cfg.displayOwner) branch.owner = cfg.displayOwner;
-      else if (g?.owner?.username) branch.owner = g.owner.username;
-      if (!cfg.fixedDesc && g?.description && g.description.trim()) branch.description = g.description.trim();
-      if (typeof g?.memberCount === 'number') branch.members = g.memberCount;
-      branch.iconUrl = ic?.data?.[0]?.imageUrl || null;
+    const [g, gm] = await Promise.all([
+      fetchRobloxJson(`https://groups.roblox.com/v1/groups/${cfg.id}`).catch(err => {
+        console.warn(`[build] Could not fetch group info for ${cfg.id}:`, err.message);
+        return null;
+      }),
+      fetchRobloxJson(`https://games.roblox.com/v2/groups/${cfg.id}/games?accessFilter=Public&limit=50&sortOrder=Desc`).catch(err => {
+        console.warn(`[build] Could not fetch group games for ${cfg.id}:`, err.message);
+        return { data: [] };
+      }),
+    ]);
+    if (g?.name) branch.name = g.name;
+    if (cfg.displayOwner) branch.owner = cfg.displayOwner;
+    else if (g?.owner?.username) branch.owner = g.owner.username;
+    if (!cfg.fixedDesc && g?.description && g.description.trim()) branch.description = g.description.trim();
+    if (typeof g?.memberCount === 'number') branch.members = g.memberCount;
 
-      branch.games = await loadGames((gm?.data || []).map(x => String(x.id)), branch.name, branch.url);
-    } catch (err) {
-      console.warn(`[build] Could not fetch branch ${cfg.id}:`, err.message);
+    const uids = (gm?.data || [])
+      .map(x => String(x.id))
+      .filter(uid => uid && !hiddenIds.has(uid));
+    if (uids.length) {
+      branch.games = (await loadGames(uids, branch.name, branch.url, branch.id).catch(err => {
+        console.warn(`[build] Could not fetch game details for group ${cfg.id}:`, err.message);
+        return [];
+      })).filter(game => !hiddenIds.has(game.universeId));
     }
     out.push(branch);
   }
@@ -307,7 +429,7 @@ ${founders.map(f => {
 }
 
 function renderGameCard(g) {
-  return `<article class="bgame-card" data-universe-id="${esc(g.universeId)}"${g.fromSiteGames ? ' data-site-game="1"' : ''}>
+  return `<article class="bgame-card" data-universe-id="${esc(g.universeId)}"${g.fromSiteGames ? ' data-site-game="1"' : ''}${g.branchId ? ` data-branch-id="${esc(g.branchId)}"` : ''}>
   <a class="bgame-thumb" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">
     ${g.thumbUrl ? `<img src="${esc(g.thumbUrl)}" alt="${esc(g.name)}" loading="lazy">` : `<div class="bgame-placeholder">${esc(g.name)}</div>`}
   </a>
@@ -342,14 +464,14 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}" dat
       <div class="branch-side">
         <div class="branch-metrics">
           <span><b data-branch-members>${b.members != null ? b.members.toLocaleString() : '—'}</b> Members</span>
-          <span><b>${b.games.length}</b> Public ${b.games.length === 1 ? 'Game' : 'Games'}</span>
+          <span data-branch-games-metric><b data-branch-games-count>${b.games.length}</b> Public ${b.games.length === 1 ? 'Game' : 'Games'}</span>
           <span><b>@${esc(b.owner)}</b> Lead</span>
         </div>
         <a class="btn-solid" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Open the Roblox group</a>
       </div>
     </div>
     <div class="branch-games-wrap">
-      <div class="branch-subhead"><span>Public games</span><span>${b.games.length} listed on Roblox</span></div>
+      <div class="branch-subhead"><span>Public games</span><span data-branch-subhead-count>${b.games.length} listed on Roblox</span></div>
       ${b.games.length
         ? `<div class="bgame-grid">\n${b.games.map(renderGameCard).join('\n')}\n</div>`
         : `<p class="branch-empty">No public games in ${esc(b.name)} yet. They'll show up here once they're public on Roblox.</p>`}
@@ -363,7 +485,7 @@ function renderHeroBranchesHtml(branches) {
   const seen = new Set();
   const allGames = [...branches.flatMap(b => b.games), ...extraGames].filter(g => !seen.has(g.universeId) && seen.add(g.universeId));
   return `<div class="hero-panel">
-  <div class="hero-panel-head"><span>Studio Branches</span><span data-hero-groups-summary>${branches.length} groups · ${totalMembers.toLocaleString()} members</span></div>
+  <div class="hero-panel-head"><span>Studio Branches</span><span data-hero-groups-summary>${branches.length} ${branches.length === 1 ? 'group' : 'groups'} · ${totalMembers.toLocaleString()} members</span></div>
   <div class="hero-branch-list">
 ${branches.map(b => `    <a class="hero-branch-row" href="branches/#branch-${esc(b.id)}" data-branch-id="${esc(b.id)}">
       ${b.iconUrl ? `<img src="${esc(b.iconUrl)}" alt="${esc(b.name)}">` : `<span class="hb-init">${esc(b.name.charAt(0))}</span>`}
@@ -384,12 +506,27 @@ function renderStudioStatsHtml(branches) {
   const visits = games.reduce((t, g) => t + (g.visits || 0), 0);
   const playing = games.reduce((t, g) => t + (g.playing || 0), 0);
   const members = branches.reduce((t, b) => t + (b.members || 0), 0);
-  const builtAt = new Date().toISOString();
   const livePayload = JSON.stringify({
     supabaseUrl: SUPABASE_URL,
     supabaseAnonKey: SUPABASE_ANON_KEY,
-    branches: branches.map(b => ({ id: b.id, members: b.members, gamesCount: b.games.length })),
-    games: games.map(g => ({ universeId: g.universeId, playing: g.playing, visits: g.visits, base: !g.fromSiteGames })),
+    branches: branches.map(b => ({
+      id: b.id,
+      name: b.name,
+      owner: b.owner,
+      description: b.description,
+      url: b.url,
+      iconUrl: b.iconUrl,
+      members: b.members,
+      gamesCount: b.games.length,
+      gameIds: b.games.map(g => g.universeId),
+    })),
+    games: games.map(g => ({
+      universeId: g.universeId,
+      playing: g.playing,
+      visits: g.visits,
+      base: !g.fromSiteGames,
+      branchId: g.branchId || null,
+    })),
   }).replace(/</g, '\\u003c');
   const stat = (key, value, label, extra = '') => `<div class="sstat${extra}"><b data-sstat="${key}">${value}</b><span data-sstat-label="${key}">${label}</span></div>`;
   return `<div class="studio-stats" role="group" aria-label="RUSHED totals across all groups">
@@ -398,7 +535,6 @@ function renderStudioStatsHtml(branches) {
   ${stat('members', members.toLocaleString('en-US'), 'Group members')}
   ${stat('games', games.length, `Public ${games.length === 1 ? 'game' : 'games'}`)}
   ${stat('groups', branches.length, `Roblox ${branches.length === 1 ? 'group' : 'groups'}`)}
-  <p class="sstat-note">Live from Roblox · updates every 15s · <time data-updated datetime="${builtAt}">updated ${builtAt.slice(0, 16).replace('T', ' ')} UTC</time></p>
 </div>
 <script type="application/json" id="rushed-live-data">${livePayload}</script>`;
 }
@@ -412,7 +548,17 @@ function renderAllGamesHtml(branches) {
   return `<div class="bgame-grid" data-all-games="1">\n${all.map(renderGameCard).join('\n')}\n</div>`;
 }
 
-const [foundersData, branchesData, extraGames] = await Promise.all([loadFoundersData(), loadBranchesData(), loadExtraGames()]);
+const { active: activeDbGames, hiddenIds } = await loadSupabaseSiteGames();
+const [foundersData, branchesData, extraGames] = await Promise.all([
+  loadFoundersData(),
+  loadBranchesData(hiddenIds),
+  loadExtraGames(activeDbGames, hiddenIds),
+]);
+
+console.log(
+  `[build] Loaded ${branchesData.length} groups (${branchesData.filter(b => b.iconUrl).length} with icons), ` +
+  `${branchesData.reduce((s, b) => s + b.games.length, 0)} group games, ${extraGames.length} extra games, ${hiddenIds.size} hidden.`
+);
 
 const partial = name => readFileSync(join(partialsDir, `${name}.html`), 'utf8');
 const parts = {

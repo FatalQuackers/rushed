@@ -128,7 +128,7 @@
           <a href="#tickets" data-view="tickets" data-staff><i>🎫</i><span class="nav-txt"><b>Tickets &amp; Forms</b><small>Discord tickets &amp; staff apps</small></span><span class="badge" id="badge-tickets" hidden></span></a>
           <a href="#messenger" data-view="messenger" data-founder><i>💬</i><span class="nav-txt"><b>Bot Messenger</b><small>Founder anonymous DMs</small></span></a>
           <a href="#income" data-view="income" data-income hidden><i>$</i><span class="nav-txt"><b>Income</b><small>Studio earnings per game</small></span></a>
-          <a href="#site-games" data-view="site-games" data-founder><i>🌐</i><span class="nav-txt"><b>Website Games</b><small>Games &amp; groups on the site</small></span></a>
+          <a href="#site-games" data-view="site-games" data-founder><i>🌐</i><span class="nav-txt"><b>Website Manager</b><small>Games &amp; groups on the site</small></span></a>
           <a href="#activity" data-view="activity" data-staff><i>⟲</i><span class="nav-txt"><b>Activity Log</b><small>Full team history</small></span></a>
           <a href="#settings" data-view="settings" data-owner><i>⚙</i><span class="nav-txt"><b>Owner Settings</b><small>Discord bot &amp; webhooks</small></span></a>
         </div>
@@ -813,63 +813,134 @@
         </div>
       </section>
 
-      <!-- Website Games (Founder-only public site publisher) -->
+      <!-- Website Manager (Founder-only public site games & groups control center) -->
       <section class="view" id="view-site-games" hidden aria-labelledby="h-site-games">
         <header class="view-head">
           <div>
-            <span class="eyebrow">FOUNDER ONLY · WEBSITE GAMES &amp; GROUPS</span>
-            <h1 id="h-site-games">Publish games and groups to the website.</h1>
+            <span class="eyebrow">FOUNDER ONLY · WEBSITE MANAGER</span>
+            <h1 id="h-site-games">Manage games &amp; groups on the site.</h1>
+            <p class="muted">Add, edit, hide, or restore any Roblox game or group on the public RUSHED website. Changes go live within 15 seconds.</p>
           </div>
-          <a class="btn btn-ghost" href="../games/" target="_blank" rel="noopener noreferrer">VIEW PUBLIC GAMES ↗</a>
+          <div class="row-btns">
+            <a class="btn btn-ghost btn-sm" href="../games/" target="_blank" rel="noopener noreferrer">VIEW PUBLIC GAMES ↗</a>
+            <a class="btn btn-ghost btn-sm" href="../branches/" target="_blank" rel="noopener noreferrer">VIEW BRANCHES ↗</a>
+          </div>
         </header>
-        <p class="muted" style="margin:-10px 0 18px">Paste any Roblox game link below to publish <b>just that game</b> (not its group) straight onto the public RUSHED website. Live stats update every 15 seconds automatically — only Founders can see or use this page.</p>
 
-        <div class="grid-2">
+        <!-- 4-stat summary strip -->
+        <div class="stats" aria-label="Website summary">
+          <div class="stat"><span>GROUPS LIVE</span><b id="wm-st-groups">0</b><small id="wm-st-groups-sub">Active Roblox branches</small></div>
+          <div class="stat"><span>GAMES LIVE ON SITE</span><b id="wm-st-live-games">0</b><small id="wm-st-live-sub">Across groups, code &amp; dashboard</small></div>
+          <div class="stat"><span>ADDED VIA DASHBOARD</span><b id="wm-st-dash-games">0</b><small id="wm-st-dash-sub">Custom games in site_games</small></div>
+          <div class="stat"><span>HIDDEN / REMOVED</span><b id="wm-st-hidden-games">0</b><small id="wm-st-hidden-sub">1-click restore anytime</small></div>
+        </div>
+
+        <!-- Clean sub-tabs -->
+        <div class="wm-bar">
+          <div class="chips" id="wm-tabs" role="tablist" aria-label="Website Manager sections">
+            <button type="button" role="tab" data-wm-tab="games" aria-pressed="true" aria-selected="true">Games on Website <span class="wm-tab-cnt" id="wm-tab-cnt-games">0</span></button>
+            <button type="button" role="tab" data-wm-tab="groups" aria-pressed="false" aria-selected="false">Groups on Website <span class="wm-tab-cnt" id="wm-tab-cnt-groups">0</span></button>
+          </div>
+          <span class="hint" id="wm-sync-hint">Synced with Supabase &amp; Roblox</span>
+        </div>
+
+        <!-- Sub-tab 1: Games on Website -->
+        <div class="wm-panel" id="wm-panel-games" data-wm-panel="games">
           <form class="box form" id="sg-form" novalidate>
-            <div class="box-head"><b>Add a Game to the Website</b><span class="hint">Instant publish · Founder only</span></div>
-            <label>Roblox game link or Place ID
-              <input name="link" id="sg-link" required placeholder="https://www.roblox.com/games/139574563597312/Push-the-Rock">
-            </label>
-            <label>Badge label <span class="opt">(shown on the card, default: RUSHED)</span>
-              <input name="label" id="sg-label" maxlength="40" value="RUSHED" placeholder="RUSHED">
-            </label>
-            <div class="row-btns">
-              <button type="submit" class="btn btn-red">ADD TO WEBSITE ↗</button>
+            <div class="box-head">
+              <b>Add a Game to the Website</b>
+              <span class="hint">Roblox link, Place ID, Universe ID, or name search</span>
+            </div>
+            <div class="wm-add-row">
+              <label class="wm-add-main">Roblox link, Place ID, Universe ID, or game name
+                <input name="query" id="sg-query" autocomplete="off" placeholder="https://www.roblox.com/games/…, 139574563597312, or “Push the Rock”">
+              </label>
+              <label class="wm-add-label">Badge label
+                <input name="label" id="sg-label" maxlength="40" value="RUSHED" placeholder="RUSHED">
+              </label>
+              <div class="wm-add-btns">
+                <button type="button" class="btn btn-discord" id="sg-lookup-btn">SEARCH / PREVIEW</button>
+                <button type="submit" class="btn btn-red" id="sg-submit-btn">ADD TO SITE ↗</button>
+                <button type="button" class="btn btn-ghost" id="sg-clear-btn" hidden>CLEAR</button>
+              </div>
             </div>
             <p class="note" id="sg-note" role="status"></p>
+            <div id="sg-preview" class="wm-preview-wrap" hidden></div>
           </form>
 
           <div class="box">
-            <div class="box-head"><b>Published via Dashboard</b><span class="hint" id="sg-count"></span></div>
-            <div class="cards" id="sg-list"></div>
-            <p class="empty" id="sg-empty">No dashboard-published games yet. Paste a Roblox game link on the left to add one instantly.</p>
+            <div class="box-head">
+              <div>
+                <b>All Games on the Website</b>
+                <span class="hint" id="sg-count" style="margin-left:8px"></span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="sg-refresh-catalog">REFRESH CATALOG ↻</button>
+            </div>
+            <div class="wm-controls">
+              <div class="tools-search-wrap">
+                <i class="tools-search-ico" aria-hidden="true">⌕</i>
+                <input id="sg-catalog-search" type="search" placeholder="Search games by name, ID, genre, or group…" aria-label="Search website games">
+              </div>
+              <div class="chips" id="sg-filter-chips" role="group" aria-label="Filter website games by source">
+                <button type="button" data-sg-filter="all" aria-pressed="true">All</button>
+                <button type="button" data-sg-filter="dashboard" aria-pressed="false">Dashboard</button>
+                <button type="button" data-sg-filter="code" aria-pressed="false">Code</button>
+                <button type="button" data-sg-filter="group" aria-pressed="false">From Groups</button>
+                <button type="button" data-sg-filter="hidden" aria-pressed="false">Hidden</button>
+              </div>
+            </div>
+            <p class="note" id="sg-catalog-note" role="status" hidden></p>
+            <div class="wm-grid" id="sg-list"></div>
+            <p class="empty" id="sg-empty" hidden>No games match this filter.</p>
           </div>
         </div>
 
-        <h2 class="sub-title" id="h-site-groups" style="margin:34px 0 6px">Groups on the website</h2>
-        <p class="muted" style="margin:0 0 18px">These Roblox groups show on the website as RUSHED branches, with all their public games. Changes show up on the website within 10 minutes. Adding a group that's already listed updates it.</p>
-        <div class="grid-2">
+        <!-- Sub-tab 2: Groups on Website -->
+        <div class="wm-panel" id="wm-panel-groups" data-wm-panel="groups" hidden>
           <form class="box form" id="sgr-form" novalidate>
-            <div class="box-head"><b>Add a Group to the Website</b><span class="hint">Founder only</span></div>
-            <label>Roblox group link or Group ID
-              <input name="link" required placeholder="https://www.roblox.com/communities/35022311/Toaster-Productionz">
-            </label>
-            <label>Lead <span class="opt">(optional, shown on the website; empty = the group owner)</span>
-              <input name="owner" maxlength="40" placeholder="Roblox username">
-            </label>
-            <label>Description <span class="opt">(optional; empty = the group's Roblox description)</span>
-              <input name="description" maxlength="200" placeholder="e.g. Our dev group for simulator games.">
-            </label>
+            <div class="box-head">
+              <b id="sgr-form-title">Add a Group to the Website</b>
+              <span class="hint" id="sgr-form-hint">Live preview · Founder only</span>
+            </div>
+            <div class="inline">
+              <label>Roblox group link or Group ID
+                <input name="link" id="sgr-link" required placeholder="https://www.roblox.com/communities/35022311/Toaster-Productionz or 35022311">
+              </label>
+              <button type="button" class="btn btn-discord" id="sgr-preview-btn">PREVIEW GROUP</button>
+            </div>
+            <div id="sgr-preview" class="wm-preview-wrap" hidden></div>
+            <div class="form-grid">
+              <label>Lead <span class="opt">(optional; empty = Roblox group owner)</span>
+                <input name="owner" id="sgr-owner" maxlength="40" placeholder="Roblox username">
+              </label>
+              <label>Description <span class="opt">(optional; empty = Roblox group description)</span>
+                <input name="description" id="sgr-desc" maxlength="200" placeholder="e.g. Our dev group for simulator games.">
+              </label>
+            </div>
             <div class="row-btns">
-              <button type="submit" class="btn btn-red">ADD GROUP TO WEBSITE ↗</button>
+              <button type="submit" class="btn btn-red" id="sgr-submit-btn">ADD GROUP TO SITE ↗</button>
+              <button type="button" class="btn btn-ghost" id="sgr-cancel-edit" hidden>CANCEL EDIT</button>
             </div>
             <p class="note" id="sgr-note" role="status"></p>
           </form>
 
           <div class="box">
-            <div class="box-head"><b>Groups on the Website</b><span class="hint" id="sgr-count"></span></div>
-            <div class="cards" id="sgr-list"></div>
-            <p class="empty" id="sgr-empty">No groups on the website yet. Paste a Roblox group link on the left to add one.</p>
+            <div class="box-head">
+              <div>
+                <b>Groups on the Website</b>
+                <span class="hint" id="sgr-count" style="margin-left:8px"></span>
+              </div>
+              <button type="button" class="btn btn-discord btn-sm" id="sgr-refresh-logos">FIX / REFRESH LOGOS ↻</button>
+            </div>
+            <div class="wm-controls">
+              <div class="tools-search-wrap">
+                <i class="tools-search-ico" aria-hidden="true">⌕</i>
+                <input id="sgr-search" type="search" placeholder="Filter groups by name, Group ID, or lead…" aria-label="Search website groups">
+              </div>
+            </div>
+            <p class="note" id="sgr-logos-note" role="status" hidden></p>
+            <div class="wm-grid" id="sgr-list"></div>
+            <p class="empty" id="sgr-empty" hidden>No groups on the website yet. Paste a Roblox group link above to add one.</p>
           </div>
         </div>
       </section>
