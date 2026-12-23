@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '62'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '63'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -576,7 +576,7 @@ const attrs = text => Object.fromEntries([...text.matchAll(/(\w+)="([^"]*)"/g)].
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
 
 // The site's public address. Link previews (Discord etc.) always show this clean address for each page.
-const SITE_URL = 'https://fatalquackers.github.io/rushed/';
+const SITE_URL = 'https://rushedstudio.xyz/';
 
 function renderPage(html, depth, rel = 'index.html') {
   const rootPath = depth === 0 ? '' : '../'.repeat(depth);

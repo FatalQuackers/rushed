@@ -6,9 +6,9 @@ The main RUSHED site plus the **Scouting Dashboard**, a separate site at `/dashb
 
 Run `npm ci` followed by `npm run build`. The finished website is written to `dist/`. Pushing to `main` publishes it with GitHub Pages.
 
-- Main site: `https://fatalquackers.github.io/rushed/`
-- Dashboard sign in: `https://fatalquackers.github.io/rushed/dashboard/`
-- Dashboard sign up: `https://fatalquackers.github.io/rushed/dashboard/signup/`
+- Main site: `https://rushedstudio.xyz/`
+- Dashboard sign in: `https://rushedstudio.xyz/dashboard/`
+- Dashboard sign up: `https://rushedstudio.xyz/dashboard/signup/`
 
 ## Scouting dashboard
 
@@ -31,7 +31,7 @@ Members can click **Sign in with Discord** on the dashboard (or link an existing
 2. In the project, open **SQL Editor → New query**. Paste everything from [`supabase/setup.sql`](supabase/setup.sql) and press **Run**.
 3. Open **Project Settings → API** and copy the **Project URL** and the **anon / publishable key**. Paste them into [`src/dashboard/config.js`](src/dashboard/config.js) and push. (Both values are meant to be public.)
 4. Open **Authentication → URL Configuration**:
-   - set **Site URL** to `https://fatalquackers.github.io/rushed/dashboard/`
+   - set **Site URL** to `https://rushedstudio.xyz/dashboard/`
    - add the same address under **Redirect URLs**
 5. Recommended: open **Authentication → Sign In / Providers → Email** and turn **Confirm email** off. Owners already check every new account, and Supabase's built-in email only sends a few emails per hour.
 6. **Sign up yourself first.** The very first account becomes the Founder automatically.
