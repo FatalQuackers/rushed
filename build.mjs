@@ -629,5 +629,13 @@ const pages = [];
     if (statSync(p).isDirectory()) list(p); else if (n.endsWith('.html')) pages.push(relative(dist, p));
   }
 })(dist);
+// Search engines: list every public page (the dashboard is marked noindex, so it's left out).
+const publicPages = pages.map(p => p.split(sep).join('/')).filter(p => p.endsWith('index.html') && !p.startsWith('dashboard/')).sort();
+writeFileSync(join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${publicPages.map(p => `  <url><loc>${SITE_URL}${p.replace(/index\.html$/, '')}</loc></url>`).join('\n')}
+</urlset>
+`);
+writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}sitemap.xml\n`);
 if (!pages.includes('index.html')) { console.error('Build failed: index.html missing'); process.exit(1); }
 console.log(`Built ${pages.length} pages: ${pages.join(', ')}`);
