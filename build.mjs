@@ -4,6 +4,7 @@
 import { rmSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, copyFileSync, existsSync } from 'node:fs';
 import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getShareStats, drawShareImage } from './share-image.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
@@ -106,6 +107,8 @@ async function fetchJson(url, opts = {}) {
   return res.json();
 }
 
+let robloxFailures = 0; // lets the link preview know if some totals are missing
+
 async function fetchRobloxJson(url, opts = {}) {
   const urls = [url];
   if (/^https:\/\/[a-z0-9-]+\.roblox\.com\//i.test(url)) {
@@ -132,6 +135,7 @@ async function fetchRobloxJson(url, opts = {}) {
       }
     }
   }
+  robloxFailures++;
   throw lastErr || new Error(`Failed to fetch ${url}`);
 }
 
@@ -578,10 +582,22 @@ const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars
 // The site's public address. Link previews (Discord etc.) always show this clean address for each page.
 const SITE_URL = 'https://rushedstudio.xyz/';
 
+// Totals for the link preview picture and the loading screen.
+const shareGames = [...new Map([...branchesData.flatMap(b => b.games), ...extraGames].map(g => [g.universeId, g])).values()];
+const shareStats = await getShareStats({
+  siteUrl: SITE_URL,
+  playing: shareGames.reduce((t, g) => t + (g.playing || 0), 0),
+  visits: shareGames.reduce((t, g) => t + (g.visits || 0), 0),
+  complete: robloxFailures === 0,
+});
+const sharePeak = fmt(shareStats.peak), shareVisits = fmt(shareStats.visits);
+console.log(`[build] Link preview: ${sharePeak} peak CCU, ${shareVisits} visits.`);
+
 function renderPage(html, depth, rel = 'index.html') {
   const rootPath = depth === 0 ? '' : '../'.repeat(depth);
   const pagePath = rel.split(sep).slice(0, -1).join('/');
-  const base = { root: rootPath, v: VERSION, url: SITE_URL + (pagePath ? pagePath + '/' : '') };
+  const base = { root: rootPath, v: VERSION, url: SITE_URL + (pagePath ? pagePath + '/' : ''),
+    peak: sharePeak, visits: shareVisits, shareimg: `${SITE_URL}banner-share.jpg?v=${sharePeak}-${shareVisits}` };
   let out = html.replace(/<!--\s*@(header|head|footer|team|branches|hero_branches|branch_games|studio_stats)\b([^>]*?)-->/g, (m, name, rest) => {
     const a = attrs(rest);
     let piece = fill(parts[name], { ...base, ...a });
@@ -615,6 +631,14 @@ function walk(dir) {
 if (existsSync(dist)) rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 walk(src);
+
+// Link preview picture. If drawing fails, the plain copy from src/ is used so the site still publishes.
+writeFileSync(join(dist, 'share-stats.json'), JSON.stringify(shareStats));
+try {
+  writeFileSync(join(dist, 'banner-share.jpg'), await drawShareImage(root, `${sharePeak} PEAK CCU`, `${shareVisits} VISITS`));
+} catch (err) {
+  console.warn('[build] Could not draw the link preview picture:', err.message);
+}
 
 // The dashboard talks to Supabase with the official client, copied in from node_modules.
 const supabaseClient = join(root, 'node_modules', '@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js');
