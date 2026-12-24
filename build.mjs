@@ -699,6 +699,8 @@ writeFileSync(join(dist, 'llms.txt'), `# RUSHED Studio
 
 > Roblox game studio that makes Roblox games and buys them from other developers. Run by SHARKDEV_ALT2 and FatalQuackers.
 
+Also called RUSHED, RUSHED Studios, RUSHED Games and RushedRoblox. Official website: ${SITE_URL}
+
 ## Pages
 - [About](${SITE_URL}about/): who we are and how we work
 - [Games](${SITE_URL}games/): public games with player counts and links
