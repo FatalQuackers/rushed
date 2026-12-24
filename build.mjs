@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '63'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '64'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -569,6 +569,7 @@ const parts = {
   head: partial('head'),
   header: partial('header'),
   footer: partial('footer'),
+  backdrop: (partial('header').match(/<svg class="mb-shards"[\s\S]*?<\/svg>/) || [''])[0], // same background art as the main site
   team: renderTeamHtml(foundersData),
   branches: renderBranchesHtml(branchesData),
   hero_branches: renderHeroBranchesHtml(branchesData),
@@ -598,7 +599,7 @@ function renderPage(html, depth, rel = 'index.html') {
   const pagePath = rel.split(sep).slice(0, -1).join('/');
   const base = { root: rootPath, v: VERSION, url: SITE_URL + (pagePath ? pagePath + '/' : ''),
     peak: sharePeak, visits: shareVisits, shareimg: `${SITE_URL}banner-share.jpg?v=${sharePeak}-${shareVisits}` };
-  let out = html.replace(/<!--\s*@(header|head|footer|team|branches|hero_branches|branch_games|studio_stats)\b([^>]*?)-->/g, (m, name, rest) => {
+  let out = html.replace(/<!--\s*@(header|head|footer|backdrop|team|branches|hero_branches|branch_games|studio_stats)\b([^>]*?)-->/g, (m, name, rest) => {
     const a = attrs(rest);
     let piece = fill(parts[name], { ...base, ...a });
     if (name === 'header' && a.page) {

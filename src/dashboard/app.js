@@ -26,11 +26,12 @@
   const busy = async (btn, fn) => { if (btn) btn.disabled = true; try { return await fn(); } finally { if (btn) btn.disabled = false; } };
 
   /* ---------- theme ---------- */
+  // Same setting as the main site: dark unless someone picks light.
   const themeBtn = $('#theme-btn');
   if (themeBtn) themeBtn.addEventListener('click', () => {
-    const dark = document.documentElement.getAttribute('data-theme') !== 'dark';
-    if (dark) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
-    try { localStorage.setItem('rushed-theme', dark ? 'dark' : 'light'); } catch {}
+    const light = document.documentElement.getAttribute('data-theme') !== 'light';
+    if (light) document.documentElement.setAttribute('data-theme', 'light'); else document.documentElement.removeAttribute('data-theme');
+    try { localStorage.setItem('rushed-theme-v2', light ? 'light' : 'dark'); } catch {}
   });
 
   /* ---------- Supabase ---------- */
@@ -56,7 +57,7 @@
     if (/Failed to fetch|NetworkError/i.test(m)) return 'Couldn\'t reach the dashboard server. Check your connection.';
     if (/row-level security|permission denied/i.test(m)) return 'You don\'t have permission to do that.';
     if (/provider is not enabled|Unsupported provider/i.test(m)) return 'Discord sign-in isn\'t enabled in Supabase yet (Authentication → Providers → Discord).';
-    if (/manual linking is disabled/i.test(m)) return 'Direct Discord linking isn\'t turned on in Supabase yet. Use "LINK WITH /link CODE" instead, or enable Manual Linking in Supabase Auth settings.';
+    if (/manual linking is disabled/i.test(m)) return 'Direct Discord linking isn\'t turned on in Supabase yet. Use "Link with /link code" instead, or enable Manual Linking in Supabase Auth settings.';
     return m;
   };
 
@@ -125,7 +126,7 @@
     const isIncomeViewer = () => !!me && [...OWNER, 'management'].includes(me.role);
     const CONTACT = { none: 'Not contacted', contacted: 'Contacted', talking: 'In talks', deal: 'Deal closed', declined: 'Declined' };
     const STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Passed' };
-    const TRIAL_STATUS = { pending: 'Waiting for review', passed: 'Passed ✓', needs_work: 'Needs work' };
+    const TRIAL_STATUS = { pending: 'Waiting for review', passed: 'Passed', needs_work: 'Needs work' };
     const GENRES = ['Simulator', 'Tycoon', 'Obby', 'Fighting', 'Shooter', 'Horror', 'RPG', 'Roleplay', 'Tower Defense', 'Survival', 'Racing', 'Sports', 'Puzzle', 'Party', 'Incremental', 'Strategy', 'Adventure', 'Other'];
 
     const authView = $('#auth-view'), appView = $('#app-view');
@@ -175,8 +176,8 @@
         el('div', { class: 'code-pill' },
           el('span', {}, cmd),
           el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async e => {
-            try { await navigator.clipboard.writeText(cmd); e.currentTarget.textContent = 'COPIED ✓'; } catch {}
-          } }, 'COPY')),
+            try { await navigator.clipboard.writeText(cmd); e.currentTarget.textContent = 'Copied'; } catch {}
+          } }, 'Copy')),
         el('p', { class: 'hint' }, 'Run that command in the RUSHED Discord server (valid 15 min). Your role syncs right away.')
       );
       say(noteEl, 'Code ready — run it in the RUSHED Discord server.');
@@ -278,11 +279,11 @@
       $('#pending-email').textContent = user.email || '(Discord account)';
       const status = prof ? prof.status : 'pending';
       const blocked = status === 'rejected' || status === 'suspended';
-      $('#pending-eyebrow').textContent = blocked ? (status === 'rejected' ? 'ACCESS DECLINED' : 'ACCESS PAUSED') : 'WAITING FOR VERIFICATION';
+      $('#pending-eyebrow').textContent = blocked ? (status === 'rejected' ? 'Access declined' : 'Access paused') : 'Waiting for verification';
       $('#pending-title').textContent = blocked ? 'No dashboard access right now.' : (prof && prof.discord_id ? 'Syncing your Discord role…' : 'You\'re almost in.');
       $('#pending-body').hidden = blocked;
-      if (blocked && !$('#blocked-msg')) $('#pending-body').after(el('p', { id: 'blocked-msg', class: 'muted', text: (prof && prof.discord_sync_note) || 'Dashboard access is paused for this account. If you have a Learning or Scout role in the RUSHED Discord, press SYNC ROLE NOW above.' }));
-      else if (blocked && $('#blocked-msg')) $('#blocked-msg').textContent = (prof && prof.discord_sync_note) || 'Dashboard access is paused for this account. If you have a Learning or Scout role in the RUSHED Discord, press SYNC ROLE NOW above.';
+      if (blocked && !$('#blocked-msg')) $('#pending-body').after(el('p', { id: 'blocked-msg', class: 'muted', text: (prof && prof.discord_sync_note) || 'Dashboard access is paused for this account. If you have a Learning or Scout role in the RUSHED Discord, press Sync role now above.' }));
+      else if (blocked && $('#blocked-msg')) $('#blocked-msg').textContent = (prof && prof.discord_sync_note) || 'Dashboard access is paused for this account. If you have a Learning or Scout role in the RUSHED Discord, press Sync role now above.';
       if (!blocked && $('#blocked-msg')) $('#blocked-msg').remove();
       // Auto-poll briefly when Discord is linked & waiting so approval opens automatically!
       stopPendingPoll();
@@ -459,6 +460,7 @@
       if (!allowed(v)) v = 'overview';
       $$('.view').forEach(n => { n.hidden = n.id !== `view-${v}`; });
       $$('[data-view]').forEach(a => { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      const cur = $('.side-nav [aria-current]'); if (cur && innerWidth <= 860) $('.side').scrollLeft = cur.offsetLeft - 70;
       $('#main').scrollTo?.(0, 0); window.scrollTo(0, 0);
     }
     window.addEventListener('hashchange', go);
@@ -505,7 +507,7 @@
       const copyWithFeedback = async (text, btn, idleText) => {
         try {
           await navigator.clipboard.writeText(text);
-          btn.textContent = 'COPIED ✓';
+          btn.textContent = 'Copied';
           setTimeout(() => { btn.textContent = idleText; }, 1800);
         } catch {
           toast('Could not copy automatically — select the text and press Ctrl+C.', true);
@@ -571,26 +573,26 @@
         const impliedMult = netProfit > 0 && ask > 0 ? ask / netProfit : null;
 
         const pillEl = $('#dv-verdict-pill');
-        let verdictLabel = 'PRE-REVENUE', verdictCls = 'pending', headline = 'Pre-revenue / growth potential', subline = 'Value based on retention, organic traction, and monetization upside.';
+        let verdictLabel = 'Pre-revenue', verdictCls = 'pending', headline = 'Pre-revenue / growth potential', subline = 'Value based on retention, organic traction, and monetization upside.';
         if (netProfit > 0) {
           if (ask <= 0) {
-            verdictLabel = 'READY TO OFFER'; verdictCls = 'fair-deal';
+            verdictLabel = 'Ready to offer'; verdictCls = 'fair-deal';
             headline = `Suggested opening range: ${money(fairLow)} – ${money(fairHigh)}`;
             subline = `Based on ${lowMult.toFixed(1)}x–${highMult.toFixed(1)}x monthly net profit (${money(netProfit)}/mo).`;
           } else if (ask <= fairLow * 1.05) {
-            verdictLabel = 'STRONG BUY'; verdictCls = 'strong-buy';
+            verdictLabel = 'Strong buy'; verdictCls = 'strong-buy';
             headline = `${money(ask)} is below/at the low end of fair value (${money(fairLow)}–${money(fairHigh)})`;
             subline = `Fast ${impliedMult.toFixed(1)}-month payback — prioritize handing this to Founders immediately!`;
           } else if (ask <= fairHigh) {
-            verdictLabel = 'FAIR DEAL'; verdictCls = 'fair-deal';
+            verdictLabel = 'Fair deal'; verdictCls = 'fair-deal';
             headline = `${money(ask)} sits inside fair value (${money(fairLow)}–${money(fairHigh)})`;
             subline = `Solid ${impliedMult.toFixed(1)}-month payback. Worth moving straight to Founder review.`;
           } else if (ask <= fairHigh * 1.45) {
-            verdictLabel = 'NEGOTIATE'; verdictCls = 'negotiate';
+            verdictLabel = 'Negotiate'; verdictCls = 'negotiate';
             headline = `${money(ask)} is above target — counter near ${money(fairLow)}–${money(fairMid)}`;
             subline = `Implied ${impliedMult.toFixed(1)}x monthly profit. Use the Soft Counter script to anchor closer to fair value.`;
           } else {
-            verdictLabel = 'OVERPRICED'; verdictCls = 'overpriced';
+            verdictLabel = 'Overpriced'; verdictCls = 'overpriced';
             headline = `${money(ask)} is well above fair value (${money(fairLow)}–${money(fairHigh)})`;
             subline = `Implied ${impliedMult.toFixed(1)}x payback. Ask if they're open to rev-share or a lower buyout.`;
           }
@@ -652,7 +654,7 @@
           ``,
           `**Valuation Check:** ${d.verdictLabel}${d.netProfit > 0 ? ` · Fair Range: ${money(d.fairLow)}–${money(d.fairHigh)}` : ''}${d.impliedMult != null ? ` · Implied Payback: ${d.impliedMult.toFixed(1)} mo` : ''} · Est. Scout Fee (${d.feePct}%): ${money(d.scoutPay)}`,
         ].join('\n');
-        copyWithFeedback(summary, e.currentTarget, 'COPY FOUNDER HANDOFF SUMMARY');
+        copyWithFeedback(summary, e.currentTarget, 'Copy founder handoff summary');
       });
 
       $('#dv-open-script').addEventListener('click', () => {
@@ -870,7 +872,7 @@
       $('#sc-out').addEventListener('input', () => { scriptDirty = true; });
       $('#sc-reset-text').addEventListener('click', () => { scriptDirty = false; paintActiveScript(); });
       ['#sc-copy', '#sc-copy-2'].forEach(sel => {
-        $(sel).addEventListener('click', e => copyWithFeedback($('#sc-out').value, e.currentTarget, 'COPY MESSAGE'));
+        $(sel).addEventListener('click', e => copyWithFeedback($('#sc-out').value, e.currentTarget, 'Copy message'));
       });
       renderScriptList();
 
@@ -893,7 +895,7 @@
         $('#tc-score').style.color = res.score >= 70 ? 'var(--green)' : res.score >= 50 ? 'var(--purple)' : '';
         $('#tc-eff').textContent = res.e != null ? res.e.toFixed(2) : '—';
         $('#tc-verdict').textContent = res.e != null ? verdict(res.e) : 'Enter visits > 0';
-        $('#tc-size').textContent = playing >= 50 && playing <= 5000 ? 'Sweet spot ✓' : playing >= 20 && playing <= 15000 ? 'Borderline' : playing < 20 ? 'Too small' : 'Very large';
+        $('#tc-size').textContent = playing >= 50 && playing <= 5000 ? 'Sweet spot' : playing >= 20 && playing <= 15000 ? 'Borderline' : playing < 20 ? 'Too small' : 'Very large';
         $('#tc-why').replaceChildren(...(res.why.length ? res.why.map(w => el('li', {}, w)) : [el('li', {}, 'Adjust stats above to see takeover signals')]));
       };
       ['#tc-ccu', '#tc-visits', '#tc-likes', '#tc-stale', '#tc-growth', '#tc-creator'].forEach(s => $(s).addEventListener('input', calcTakeoverTool));
@@ -914,7 +916,7 @@
             if (data && data.last_synced) {
               const t = takeover(data);
               const dupe = games.find(g => placeId(g.link) === String(data.place_id) || (g.universe_id && Number(g.universe_id) === Number(data.universe_id)));
-              say(note, dupe ? `Already on the dashboard (${STATUS[dupe.status]} · sent by ${byName(dupe)}).` : 'Fresh game — not on the dashboard yet ✓');
+              say(note, dupe ? `Already on the dashboard (${STATUS[dupe.status]} · sent by ${byName(dupe)}).` : 'Fresh game — not on the dashboard yet');
               out.hidden = false;
               out.replaceChildren(
                 el('div', { class: 'sug' },
@@ -926,7 +928,7 @@
                   el('div', { class: 'sug-top' },
                     data.thumb_url ? '' : el('span', { class: `score ${t.score >= 70 ? 'hot' : t.score >= 50 ? 'warm' : ''}` }, t.score),
                     el('div', { class: 'sug-title' },
-                      el('a', { href: `https://www.roblox.com/games/${data.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, data.name || 'Untitled', ' ↗'),
+                      el('a', { href: `https://www.roblox.com/games/${data.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, data.name || 'Untitled'),
                       el('small', {}, `${data.subgenre || data.genre || 'Other'} · by ${data.creator_name || 'Unknown'} (${data.creator_type || 'User'})`))),
                   el('div', { class: 'sug-stats' },
                     el('span', {}, el('small', {}, 'CCU'), el('b', {}, fmt(data.playing))),
@@ -944,9 +946,9 @@
                           const gName = data.subgenre || data.genre || 'Other'; addGenre(gName); sf.genre.value = gName;
                           sf.ccu.value = data.playing ?? ''; sf.visits.value = data.visits ?? ''; sf.universe_id.value = data.universe_id || '';
                           liveEff(); location.hash = '#submit'; toast('Loaded into Submit a Game!');
-                        } }, 'LOAD INTO SUBMIT ↗')
-                      : el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(data, t) }, 'USE IN TRIAL DOSSIER ↗'),
-                    el('a', { class: 'btn btn-ghost btn-sm', href: cxUrl(data.universe_id, data.name), target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON CREATOR EXCHANGE ↗')))
+                        } }, 'Use in a submission')
+                      : el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(data, t) }, 'Use in trial dossier'),
+                    el('a', { class: 'btn btn-ghost btn-sm', href: cxUrl(data.universe_id, data.name), target: '_blank', rel: 'noopener noreferrer' }, 'Open on Creator Exchange')))
               );
               return;
             }
@@ -1001,7 +1003,7 @@
           el('div', { class: 'cmd-item' },
             el('code', {}, cmd),
             el('span', {}, desc),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => copyWithFeedback(cmd.split(' ')[0], e.currentTarget, 'COPY') }, 'COPY'))));
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => copyWithFeedback(cmd.split(' ')[0], e.currentTarget, 'Copy') }, 'Copy'))));
         return filtered.length;
       };
       renderCmds();
@@ -1070,6 +1072,12 @@
     }
 
     const approved = () => games.filter(g => g.status === 'approved');
+    const thumbOf = g => {
+      const match = rbx.find(r => (g.universe_id && Number(r.universe_id) === Number(g.universe_id)) || String(r.place_id) === placeId(g.link));
+      const u = match && (match.icon_url || match.thumb_url);
+      return u && /^https:\/\//.test(u) ? u : null;
+    };
+    const gamePic = g => { const u = thumbOf(g); return u ? el('img', { class: 'mini-thumb', src: u, alt: '', loading: 'lazy' }) : el('span', { class: 'mini-thumb mini-none', 'aria-hidden': 'true' }, (g.name.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase()); };
     const openBtn = (g, cls = 'name') => el('button', { type: 'button', class: cls, onclick: () => openGame(g.id) }, g.name);
     const feedRow = a => el('li', {}, el('b', {}, nameOf(a.who)), ' ', a.text, el('time', { datetime: a.at, title: new Date(a.at).toLocaleString() }, ago(a.at)));
 
@@ -1078,22 +1086,22 @@
       $('#st-gems').textContent = gems.length;
       $('#st-eff').textContent = gems.length ? (gems.reduce((t, g) => t + eff(g), 0) / gems.length).toFixed(1) : '—';
       if (isLearning()) {
-        $('#st-pending-label').textContent = 'COURSES PASSED';
+        $('#st-pending-label').textContent = 'Courses passed';
         const done = COURSES.filter(c => trainingProg.some(p => p.user_id === me.id && p.module_id === c.id && p.completed)).length;
         $('#st-pending').textContent = `${done}/${COURSES.length}`;
       } else {
-        $('#st-pending-label').textContent = isStaff() ? 'WAITING FOR REVIEW' : 'YOUR WAITING GAMES';
+        $('#st-pending-label').textContent = isStaff() ? 'Waiting for review' : 'Your waiting games';
         $('#st-pending').textContent = games.filter(g => g.status === 'pending' && (isStaff() || g.submitted_by === me.id)).length;
       }
       $('#st-deals').textContent = games.filter(g => g.contact_status === 'deal').length;
-      const top = [...gems].sort((a, b) => eff(b) - eff(a)).slice(0, 6);
-      $('#ov-top').replaceChildren(...top.map(g => el('li', {}, openBtn(g), el('small', {}, g.genre), el('span', { class: 'num' }, eff(g).toFixed(1)))));
+      const top = [...gems].sort((a, b) => eff(b) - eff(a)).slice(0, 8);
+      $('#ov-top').replaceChildren(...top.map(g => el('li', {}, gamePic(g), el('div', { class: 'who' }, openBtn(g), el('small', {}, `${g.genre}, ${fmt(g.ccu)} playing, ${fmt(g.visits)} visits`)), el('span', { class: 'num' }, eff(g).toFixed(1)))));
       $('#ov-top-empty').hidden = top.length > 0;
       const grow = gems.map(g => [g, growth(g)]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]).slice(0, 6);
-      $('#ov-growth').replaceChildren(...grow.map(([g, v]) => el('li', {}, openBtn(g), el('small', {}, fmt(g.ccu) + ' CCU'), el('span', { class: 'num' }, growthEl(v)))));
+      $('#ov-growth').replaceChildren(...grow.map(([g, v]) => el('li', {}, gamePic(g), el('div', { class: 'who' }, openBtn(g), el('small', {}, fmt(g.ccu) + ' playing')), el('span', { class: 'num' }, growthEl(v)))));
       $('#ov-growth-empty').hidden = grow.length > 0;
       const watched = games.filter(g => watch.has(g.id));
-      $('#ov-watch').replaceChildren(...watched.map(g => el('li', {}, openBtn(g), pill(g.status, STATUS[g.status]), starBtn(g))));
+      $('#ov-watch').replaceChildren(...watched.map(g => el('li', {}, gamePic(g), openBtn(g), pill(g.status, STATUS[g.status]), starBtn(g))));
       $('#ov-watch-empty').hidden = watched.length > 0;
       const feed = activity.slice(0, 7);
       $('#ov-feed').replaceChildren(...feed.map(feedRow));
@@ -1108,10 +1116,10 @@
     };
     const socials = g => {
       const links = [];
-      const r = robloxUrl(g.link); if (r) links.push(el('a', { href: r, target: '_blank', rel: 'noopener noreferrer' }, 'ROBLOX ↗'));
-      links.push(el('a', { href: cxUrl(g.universe_id, g.name), target: '_blank', rel: 'noopener noreferrer', title: 'Open on Creator Exchange' }, 'CX ↗'));
-      const d = safeUrl(g.discord_url, DISCORD_HOSTS); if (d) links.push(el('a', { href: d, target: '_blank', rel: 'noopener noreferrer' }, 'DISCORD ↗'));
-      const x = safeUrl(g.x_url, X_HOSTS); if (x) links.push(el('a', { href: x, target: '_blank', rel: 'noopener noreferrer' }, 'X ↗'));
+      const r = robloxUrl(g.link); if (r) links.push(el('a', { href: r, target: '_blank', rel: 'noopener noreferrer' }, 'Roblox'));
+      links.push(el('a', { href: cxUrl(g.universe_id, g.name), target: '_blank', rel: 'noopener noreferrer', title: 'Open on Creator Exchange' }, 'CX'));
+      const d = safeUrl(g.discord_url, DISCORD_HOSTS); if (d) links.push(el('a', { href: d, target: '_blank', rel: 'noopener noreferrer' }, 'Discord'));
+      const x = safeUrl(g.x_url, X_HOSTS); if (x) links.push(el('a', { href: x, target: '_blank', rel: 'noopener noreferrer' }, 'X'));
       return el('span', { class: 'socials' }, links);
     };
 
@@ -1138,17 +1146,11 @@
       gs.value = genres.includes(cur) ? cur : '';
       const list = filteredGems();
       const best = Math.max(1, ...gems.map(eff));
-      const thumbOf = g => {
-        const match = rbx.find(r => (g.universe_id && Number(r.universe_id) === Number(g.universe_id)) || String(r.place_id) === placeId(g.link));
-        const u = match && (match.icon_url || match.thumb_url);
-        return u && /^https:\/\//.test(u) ? u : null;
-      };
       $('#gems-rows').replaceChildren(...list.map(g => {
-        const thumb = thumbOf(g);
         return el('div', { class: 'tr', role: 'row' },
           el('span', { class: 'g-name', role: 'cell' },
             el('div', { class: 'g-row-head' },
-              thumb ? el('img', { class: 'mini-thumb', src: thumb, alt: '', loading: 'lazy' }) : '',
+              gamePic(g),
               el('div', { class: 'g-name' }, openBtn(g, ''), el('small', { class: 'hint' }, `by ${byName(g)}${g.rating ? ' · ' + stars(g.rating) : ''}`))),
             socials(g)),
           el('span', { role: 'cell', 'data-label': 'Genre' }, g.genre),
@@ -1157,7 +1159,7 @@
           el('span', { role: 'cell', class: 'eff', 'data-label': 'Efficiency' }, eff(g).toFixed(1), el('i', { style: `--w:${Math.max(6, (eff(g) / best) * 100).toFixed(0)}%`, 'aria-hidden': 'true' })),
           el('span', { role: 'cell', 'data-label': 'Growth 7d' }, growthEl(growth(g))),
           el('span', { role: 'cell', 'data-label': 'Outreach' }, pill(g.contact_status, CONTACT[g.contact_status])),
-          el('span', { role: 'cell', class: 'actions' }, starBtn(g), el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openGame(g.id) }, 'OPEN')));
+          el('span', { role: 'cell', class: 'actions' }, starBtn(g), el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openGame(g.id) }, 'Open')));
       }));
       $('#gems-empty').textContent = gems.length ? 'No games match those filters.' : 'No approved games yet. Once a submission is approved it shows up here.';
       $('#gems-empty').hidden = list.length > 0;
@@ -1212,7 +1214,7 @@
                   el('img', { src: r.icon_url, alt: r.name || 'Game logo', loading: 'lazy', onerror: e => { e.currentTarget.style.display = 'none'; } }))
               : (hasThumb ? '' : scoreBadge),
             el('div', { class: 'sug-title' },
-              el('a', { href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled', ' ↗'),
+              el('a', { href: `https://www.roblox.com/games/${r.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled'),
               el('small', {},
                 hasIcon && !hasThumb ? el('span', { class: `score-chip ${scoreCls}` }, `Score ${t.score}`) : '',
                 hasIcon && !hasThumb ? ' · ' : '',
@@ -1228,13 +1230,13 @@
           el('div', { class: 'row-btns' },
             ...(isScout()
               ? [
-                  el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'ADD TO REVIEW ↗' : 'SUBMIT ↗'),
-                  el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'UNHIDE' : 'HIDE'),
+                  el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => addSuggestion(r, t)) }, isStaff() ? 'Add to review' : 'Submit'),
+                  el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: e => busy(e.currentTarget, () => run(sb.rpc('roblox_dismiss', { uid: r.universe_id, hide: !r.dismissed_at }), r.dismissed_at ? 'Back in suggestions.' : 'Hidden for everyone.')) }, r.dismissed_at ? 'Unhide' : 'Hide'),
                 ]
               : [
-                  el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(r, t) }, 'PRACTICE IN TRIAL ↗'),
+                  el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => startTrialFromSuggestion(r, t) }, 'Practice in trial'),
                 ]),
-            el('a', { class: 'btn btn-ghost btn-sm', href: cxUrl(r.universe_id, r.name), target: '_blank', rel: 'noopener noreferrer', title: 'Check analytics & revenue on Creator Exchange' }, 'CX ↗')));
+            el('a', { class: 'btn btn-ghost btn-sm', href: cxUrl(r.universe_id, r.name), target: '_blank', rel: 'noopener noreferrer', title: 'Check analytics & revenue on Creator Exchange' }, 'CX')));
       }));
       $('#suggest-empty').hidden = list.length > 0;
       $('#suggest-empty').textContent = rbx.length ? 'No games match those filters.' : 'No Roblox data yet. The scan runs every 5 minutes, so check back shortly.';
@@ -1266,7 +1268,7 @@
     const COURSES = [
       {
         id: 'eff-factor',
-        tag: 'MODULE 01 · METRICS',
+        tag: 'Module 1',
         duration: '~4 min · 3-Q exam',
         title: 'Acquisition Fundamentals & Efficiency Factor',
         summary: 'Why active players (CCU) alone can fool you, and how Efficiency Factor reveals real player retention.',
@@ -1297,7 +1299,7 @@
       },
       {
         id: 'takeover-signals',
-        tag: 'MODULE 02 · SIGNALS',
+        tag: 'Module 2',
         duration: '~5 min · 3-Q exam',
         title: 'Takeover Signal Analysis & Red Flags',
         summary: 'How to spot burned-out owners ready to sell — and instantly filter out IP traps and bots.',
@@ -1327,7 +1329,7 @@
       },
       {
         id: 'valuation-monetization',
-        tag: 'MODULE 03 · ECONOMICS',
+        tag: 'Module 3',
         duration: '~4 min · 3-Q exam',
         title: 'Valuation, Retention & Monetization Upside',
         summary: 'How RUSHED grows a game\'s revenue 3x–5x after buying it — and how to spot untapped upside.',
@@ -1357,7 +1359,7 @@
       },
       {
         id: 'dev-osint',
-        tag: 'MODULE 04 · OSINT',
+        tag: 'Module 4',
         duration: '~4 min · 3-Q exam',
         title: 'Finding Developers & Contact Verification',
         summary: 'How to trace the real game owner in under 2 minutes using Roblox profiles, groups & our Discord bot.',
@@ -1386,7 +1388,7 @@
       },
       {
         id: 'outreach-protocol',
-        tag: 'MODULE 05 · OUTREACH',
+        tag: 'Module 5',
         duration: '~4 min · 3-Q exam',
         title: 'Outreach Protocol & Deal Etiquette',
         summary: 'How to message creators professionally, avoid double-DMing, and hand off warm leads.',
@@ -1415,7 +1417,7 @@
       },
       {
         id: 'opsec-standards',
-        tag: 'MODULE 06 · STANDARDS',
+        tag: 'Module 6',
         duration: '~3 min · 3-Q exam',
         title: 'Confidentiality, Data Accuracy & Promotion',
         summary: 'Protecting RUSHED\'s deal flow, keeping data clean, and graduating from Learning to Scout.',
@@ -1520,7 +1522,7 @@
       if (!tabs.includes(tab)) tab = 'roadmap';
       activeTrainTab = tab;
       $$('#train-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.trainTab === tab)));
-      $$('.train-panel').forEach(p => { p.hidden = p.id !== `train-panel-${tab}`; });
+      $$('#view-training .train-panel').forEach(p => { p.hidden = p.id !== `train-panel-${tab}`; });
       const idx = tabs.indexOf(tab);
       const prevBtn = $('#train-prev-tab'), nextBtn = $('#train-next-tab');
       if (prevBtn) prevBtn.disabled = idx <= 0;
@@ -1585,7 +1587,7 @@
             if (genre) { if (!$$('option', tf.genre).some(o => o.value === genre)) tf.genre.append(el('option', { value: genre }, genre)); if (!tf.genre.value) tf.genre.value = genre; }
             tf.ccu.value = data.playing ?? ''; tf.visits.value = data.visits ?? '';
             liveTrialEff();
-            return say(note, `Filled in from Roblox ✓ ${likeText(data)} likes, updated ${sinceText(daysSince(data.updated))}.`);
+            return say(note, `Filled in from Roblox. ${likeText(data)} likes, updated ${sinceText(daysSince(data.updated))}.`);
           }
           await new Promise(res => setTimeout(res, 1500));
         }
@@ -1596,7 +1598,7 @@
       e.preventDefault();
       const msg = $('#trial-note');
       const v = k => tf[k].value.trim();
-      const id = placeId(v('link'));
+      const id = placeId(v('Link'));
       if (!id) return say(msg, 'Paste a valid Roblox game link or Place ID.', true);
       if (!v('name') || !v('genre')) return say(msg, 'Fill in the game name and genre.', true);
       if (v('ccu') === '' || v('visits') === '' || Number(v('ccu')) < 0 || Number(v('visits')) < 0) return say(msg, 'Enter current CCU and total visits.', true);
@@ -1667,9 +1669,9 @@
 
       $('#train-summary-pill').className = `pill ${certified ? 'approved' : 'learning'}`;
       $('#train-summary-pill').textContent = exempt
-        ? `EXEMPT · ${roleLabel.toUpperCase()} ✓`
+        ? `Exempt: ${roleLabel}`
         : certified
-          ? 'CERTIFIED · READY FOR SCOUT ✓'
+          ? 'Certified, ready for Scout'
           : `${pct}% Certified`;
       $('#train-prog-bar').style.setProperty('--w', `${pct}%`);
       $('#train-prog-text').textContent = exempt
@@ -1682,14 +1684,14 @@
 
       // Gate cards on Roadmap tab
       const gateCard = (num, title, desc, done, stat, btnLabel, targetTab) => el('article', { class: `gate${done ? ' done' : ''}` },
-        el('div', { class: 'sub-top' }, el('span', { class: 'eyebrow' }, `GATE 0${num}`), pill(done ? 'approved' : 'learning', stat)),
+        el('div', { class: 'sub-top' }, el('span', { class: 'eyebrow' }, `Gate ${num}`), pill(done ? 'approved' : 'learning', stat)),
         el('h3', {}, title),
         el('p', {}, desc),
         el('div', { class: 'row-btns' }, el('button', { type: 'button', class: `btn btn-sm ${done ? 'btn-ghost' : 'btn-discord'}`, onclick: () => { setTrainTab(targetTab); renderTraining(); } }, btnLabel)));
       $('#train-gates').replaceChildren(
-        gateCard(1, 'Core Curriculum', 'Step through all 6 interactive RUSHED lessons and score 100% on every exam.', exempt || doneCourses >= COURSES.length, exempt ? `Exempt (${roleLabel}) ✓` : `${doneCourses}/${COURSES.length} passed`, exempt ? 'PREVIEW COURSES' : (doneCourses >= COURSES.length ? 'REVIEW COURSES' : 'START COURSES →'), 'courses'),
-        gateCard(2, 'Case-Study Practical Drill', 'Slide through 4 realistic Roblox games, inspect their stats, and make the right Scout or Pass call.', exempt || drillDone, exempt ? `Exempt (${roleLabel}) ✓` : (drillDone ? '4/4 Passed ✓' : 'Not passed'), exempt ? 'PREVIEW DRILL' : (drillDone ? 'REVIEW DRILL' : 'TAKE DRILL →'), 'drill'),
-        gateCard(3, 'Live Scouting Trials', `Submit ${REQUIRED_TRIALS} real Roblox game dossiers and get them passed by Staff.`, exempt || passedTrials >= REQUIRED_TRIALS, exempt ? `Exempt (${roleLabel}) ✓` : `${passedTrials}/${REQUIRED_TRIALS} passed`, exempt ? (isStaff() ? 'OPEN STAFF GRADING →' : 'VIEW TRIALS') : 'OPEN TRIALS →', exempt && isStaff() ? 'staff' : 'trials')
+        gateCard(1, 'Core Curriculum', 'Step through all 6 interactive RUSHED lessons and score 100% on every exam.', exempt || doneCourses >= COURSES.length, exempt ? `Exempt (${roleLabel})` : `${doneCourses}/${COURSES.length} passed`, exempt ? 'Preview courses' : (doneCourses >= COURSES.length ? 'Review courses' : 'Start courses'), 'courses'),
+        gateCard(2, 'Case-Study Practical Drill', 'Slide through 4 realistic Roblox games, inspect their stats, and make the right Scout or Pass call.', exempt || drillDone, exempt ? `Exempt (${roleLabel})` : (drillDone ? '4/4 Passed' : 'Not passed'), exempt ? 'Preview drill' : (drillDone ? 'Review drill' : 'Take drill'), 'drill'),
+        gateCard(3, 'Live Scouting Trials', `Submit ${REQUIRED_TRIALS} real Roblox game dossiers and get them passed by Staff.`, exempt || passedTrials >= REQUIRED_TRIALS, exempt ? `Exempt (${roleLabel})` : `${passedTrials}/${REQUIRED_TRIALS} passed`, exempt ? (isStaff() ? 'Open staff grading' : 'View trials') : 'Open trials', exempt && isStaff() ? 'staff' : 'trials')
       );
 
       // Courses tab: Interactive 4-Slide Lesson Reader + 6-module grid
@@ -1711,13 +1713,13 @@
         let stageContent;
         if (courseSlide === 0) {
           stageContent = el('div', { class: 'slide-stage' },
-            el('span', { class: 'eyebrow' }, 'STEP 1 OF 4 · PLAIN-ENGLISH BREAKDOWN'),
+            el('span', { class: 'eyebrow' }, 'Step 1 of 4: the plain-English version'),
             el('h3', {}, 'What this means & why RUSHED cares'),
             el('p', {}, activeCourse.explain),
             el('div', { class: 'callout' }, el('b', {}, 'Real-world Roblox example'), activeCourse.example));
         } else if (courseSlide === 1) {
           const kids = [
-            el('span', { class: 'eyebrow' }, 'STEP 2 OF 4 · BENCHMARKS & FORMULA'),
+            el('span', { class: 'eyebrow' }, 'Step 2 of 4: benchmarks and formula'),
             el('h3', {}, 'How to read the numbers like a Scout'),
             el('div', { class: 'reader-box' }, el('h4', {}, 'Key Benchmarks'), el('ul', {}, activeCourse.benchmarks.map(x => el('li', {}, x)))),
           ];
@@ -1739,11 +1741,11 @@
           stageContent = el('div', { class: 'slide-stage' }, ...kids);
         } else if (courseSlide === 2) {
           stageContent = el('div', { class: 'slide-stage' },
-            el('span', { class: 'eyebrow' }, 'STEP 3 OF 4 · SIDE-BY-SIDE COMPARISON'),
+            el('span', { class: 'eyebrow' }, 'Step 3 of 4: side by side'),
             el('h3', {}, 'What gets approved vs. what gets skipped'),
             el('div', { class: 'compare-grid' },
-              el('div', { class: 'cmp good' }, el('h4', {}, '✓ Strong Signal (Do this)'), el('ul', {}, activeCourse.good.map(x => el('li', {}, x)))),
-              el('div', { class: 'cmp bad' }, el('h4', {}, '✗ Red Flag / Skip (Avoid)'), el('ul', {}, activeCourse.bad.map(x => el('li', {}, x))))));
+              el('div', { class: 'cmp good' }, el('h4', {}, 'Strong signal'), el('ul', {}, activeCourse.good.map(x => el('li', {}, x)))),
+              el('div', { class: 'cmp bad' }, el('h4', {}, 'Red flag, skip it'), el('ul', {}, activeCourse.bad.map(x => el('li', {}, x))))));
         } else {
           const qForm = el('form', { class: 'quiz', novalidate: true });
           const qNote = el('p', { class: 'note', role: 'status' });
@@ -1758,7 +1760,7 @@
               hintEl));
           });
           qForm.append(el('div', { class: 'row-btns' },
-            el('button', { type: 'submit', class: 'btn btn-ok' }, done ? 'RETAKE EXAM ✓' : 'CHECK ANSWERS (100% TO PASS) ✓')), qNote);
+            el('button', { type: 'submit', class: 'btn btn-ok' }, done ? 'Retake exam' : 'Check answers (100% to pass)')), qNote);
           qForm.addEventListener('submit', e => {
             e.preventDefault();
             let score = 0;
@@ -1768,7 +1770,7 @@
               const right = Number(pick.value) === activeCourse.quiz[qi].ans;
               if (right) score++;
               qHints[qi].hidden = false;
-              say(qHints[qi], `${right ? '✓ Correct: ' : '✗ Incorrect: '}${activeCourse.quiz[qi].why}`, !right);
+              say(qHints[qi], `${right ? 'Correct: ' : 'Incorrect: '}${activeCourse.quiz[qi].why}`, !right);
             }
             if (score < activeCourse.quiz.length) return say(qNote, `Score: ${score}/${activeCourse.quiz.length}. Read the explanations above and try again until you hit 100%.`, true);
             busy($('button[type=submit]', qForm), async () => {
@@ -1784,7 +1786,7 @@
             });
           });
           stageContent = el('div', { class: 'slide-stage' },
-            el('span', { class: 'eyebrow' }, 'STEP 4 OF 4 · CERTIFICATION EXAM'),
+            el('span', { class: 'eyebrow' }, 'Step 4 of 4: exam'),
             el('h3', {}, 'Prove you know it'),
             buildQuizHelper(activeCourse.id === 'eff-factor' || activeCourse.id === 'valuation-monetization'),
             qForm);
@@ -1792,19 +1794,19 @@
 
         const slideFoot = el('div', { class: 'slide-foot' },
           el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: courseSlide === 0, onclick: () => { courseSlide--; renderTraining(); } }, '← PREVIOUS SLIDE'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: courseSlide === 0, onclick: () => { courseSlide--; renderTraining(); } }, 'Previous slide'),
             courseSlide < 3
-              ? el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => { courseSlide++; renderTraining(); } }, 'NEXT SLIDE →')
+              ? el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => { courseSlide++; renderTraining(); } }, 'Next slide')
               : ''),
           el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: cIdx <= 0, onclick: () => { openCourseId = COURSES[cIdx - 1].id; courseSlide = 0; renderTraining(); } }, '← PREV MODULE'),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: cIdx >= COURSES.length - 1, onclick: () => { openCourseId = COURSES[cIdx + 1].id; courseSlide = 0; renderTraining(); } }, 'NEXT MODULE →')));
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: cIdx <= 0, onclick: () => { openCourseId = COURSES[cIdx - 1].id; courseSlide = 0; renderTraining(); } }, 'Prev module'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: cIdx >= COURSES.length - 1, onclick: () => { openCourseId = COURSES[cIdx + 1].id; courseSlide = 0; renderTraining(); } }, 'Next module')));
 
         reader.hidden = false;
         reader.replaceChildren(el('div', { class: 'reader' },
           el('div', { class: 'view-head' },
             el('div', {}, el('span', { class: 'eyebrow' }, `${activeCourse.tag} · ${activeCourse.duration}`), el('h2', {}, activeCourse.title)),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { openCourseId = null; renderTraining(); } }, '✕ ALL MODULES')),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { openCourseId = null; renderTraining(); } }, 'All modules')),
           stepPills,
           stageContent,
           slideFoot));
@@ -1819,16 +1821,16 @@
         return el('article', { class: `course${done ? ' done' : ''}` },
           el('div', { class: 'sub-top' },
             el('span', { class: 'eyebrow' }, c.tag),
-            pill(done ? 'approved' : 'learning', done ? `Passed ${saved.quiz_score}/${saved.quiz_total} ✓` : c.duration)),
+            pill(done ? 'approved' : 'learning', done ? `Passed ${saved.quiz_score}/${saved.quiz_total}` : c.duration)),
           el('h3', {}, c.title),
           el('p', {}, c.summary),
           el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: `btn btn-sm ${done ? 'btn-ghost' : 'btn-discord'}`, onclick: () => { openCourseId = c.id; courseSlide = 0; renderTraining(); reader.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); } }, done ? 'REVIEW MODULE' : 'START LESSON →')));
+            el('button', { type: 'button', class: `btn btn-sm ${done ? 'btn-ghost' : 'btn-discord'}`, onclick: () => { openCourseId = c.id; courseSlide = 0; renderTraining(); reader.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); } }, done ? 'Review module' : 'Start lesson')));
       }));
 
       // Practical Drill tab ("Scout or Pass?" interactive side-to-side Case Slider)
       $('#drill-status-pill').className = `pill ${drillDone ? 'approved' : 'learning'}`;
-      $('#drill-status-pill').textContent = drillDone ? 'Passed 4/4 ✓' : 'Not passed yet';
+      $('#drill-status-pill').textContent = drillDone ? 'Passed 4/4' : 'Not passed yet';
       const df = $('#drill-form');
       const dc = DRILL_CASES[drillIdx];
       const pick = drillPicks[dc.id] || null;
@@ -1840,7 +1842,7 @@
           class: drillPicks[c.id] ? 'done-dot' : '',
           'aria-current': i === drillIdx ? 'step' : null,
           onclick: () => { drillIdx = i; drillExplainOpen = false; renderTraining(); },
-        }, `Case ${i + 1}${drillPicks[c.id] ? ` (${drillPicks[c.id].toUpperCase()})` : ''}`)
+        }, `Case ${i + 1}${drillPicks[c.id] ? ` (${drillPicks[c.id]})` : ''}`)
       ));
       const choose = val => {
         drillPicks[dc.id] = val;
@@ -1852,24 +1854,24 @@
         buildQuizHelper(false),
         el('article', { class: `drill-card${res ? (res.ok ? ' right' : ' wrong') : ''}` },
           el('div', { class: 'sub-top' },
-            el('span', { class: 'eyebrow' }, `CASE STUDY ${drillIdx + 1} OF ${DRILL_CASES.length}`),
+            el('span', { class: 'eyebrow' }, `Case study ${drillIdx + 1} of ${DRILL_CASES.length}`),
             el('span', { class: 'hint' }, dc.genre)),
           el('h2', {}, dc.name),
           el('p', { style: 'margin:0;font-weight:700' }, dc.stats),
           el('p', { class: 'muted', style: 'margin:0' }, dc.notes),
           el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { drillExplainOpen = !drillExplainOpen; renderTraining(); } }, drillExplainOpen ? 'HIDE NUMBER BREAKDOWN' : 'EXPLAIN THESE NUMBERS ?')),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { drillExplainOpen = !drillExplainOpen; renderTraining(); } }, drillExplainOpen ? 'Hide number breakdown' : 'Explain these numbers ?')),
           drillExplainOpen ? el('div', { class: 'stat-explain' }, el('b', {}, 'How to read this game\'s numbers:'), el('ul', { style: 'margin:0;padding-left:18px' }, dc.breakdown.map(b => el('li', {}, b)))) : '',
           el('div', { class: 'drill-choices' },
-            el('button', { type: 'button', class: `btn btn-ghost drill-pick${pick === 'scout' ? ' selected' : ''}`, onclick: () => choose('scout') }, '✓ SCOUT — Recommend for acquisition'),
-            el('button', { type: 'button', class: `btn btn-ghost drill-pick${pick === 'pass' ? ' selected' : ''}`, onclick: () => choose('pass') }, '✕ PASS — Reject / skip this game')),
-          res ? el('p', { class: `note${res.ok ? '' : ' err'}` }, `${res.ok ? '✓ Correct — ' : '✗ Wrong call — '}${dc.why}`) : '',
+            el('button', { type: 'button', class: `btn btn-ghost drill-pick${pick === 'scout' ? ' selected' : ''}`, onclick: () => choose('scout') }, 'Scout: Recommend for acquisition'),
+            el('button', { type: 'button', class: `btn btn-ghost drill-pick${pick === 'pass' ? ' selected' : ''}`, onclick: () => choose('pass') }, 'Pass: Reject / skip this game')),
+          res ? el('p', { class: `note${res.ok ? '' : ' err'}` }, `${res.ok ? 'Correct. ' : 'Wrong call. '}${dc.why}`) : '',
           el('div', { class: 'slide-foot' },
             el('div', { class: 'row-btns' },
-              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: drillIdx === 0, onclick: () => { drillIdx--; drillExplainOpen = false; renderTraining(); } }, '← PREVIOUS CASE'),
-              el('button', { type: 'button', class: 'btn btn-discord btn-sm', disabled: drillIdx >= DRILL_CASES.length - 1, onclick: () => { drillIdx++; drillExplainOpen = false; renderTraining(); } }, 'NEXT CASE →')),
+              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: drillIdx === 0, onclick: () => { drillIdx--; drillExplainOpen = false; renderTraining(); } }, 'Previous case'),
+              el('button', { type: 'button', class: 'btn btn-discord btn-sm', disabled: drillIdx >= DRILL_CASES.length - 1, onclick: () => { drillIdx++; drillExplainOpen = false; renderTraining(); } }, 'Next case')),
             el('button', { type: 'submit', class: 'btn btn-ok btn-sm', disabled: answeredCount < DRILL_CASES.length },
-              answeredCount < DRILL_CASES.length ? `ANSWERED ${answeredCount}/${DRILL_CASES.length} CASES` : (drillDone ? 'RE-GRADE ALL 4 CASES ✓' : 'GRADE MY 4 DECISIONS ✓'))))
+              answeredCount < DRILL_CASES.length ? `Answered ${answeredCount}/${DRILL_CASES.length} cases` : (drillDone ? 'Re-grade all 4 cases' : 'Grade my 4 decisions'))))
       );
       if (!df.dataset.bound) {
         df.dataset.bound = '1';
@@ -1906,7 +1908,7 @@
       $('#my-trials-count').textContent = `${passedTrials}/${REQUIRED_TRIALS} passed · ${myTrials.length} total`;
       $('#my-trials').replaceChildren(...myTrials.map(t => el('article', { class: `sub ${t.status === 'passed' ? 'approved' : t.status === 'needs_work' ? 'rejected' : 'pending'}` },
         el('div', { class: 'sub-top' }, pill(t.status, TRIAL_STATUS[t.status] || t.status), el('span', {}, ago(t.created_at))),
-        el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name, ' ↗')),
+        el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name)),
         el('p', {}, `${t.genre} · ${fmt(t.ccu)} CCU · ${fmt(t.visits)} visits · eff ${eff(t).toFixed(2)}`),
         el('p', { class: 'dossier-text' }, t.pitch),
         t.feedback ? el('p', { class: 'notes' }, `Staff feedback (${nameOf(t.reviewed_by)}): ${t.feedback}`) : '')));
@@ -1923,27 +1925,27 @@
           const ready = cDone >= COURSES.length && dDone && tPass >= REQUIRED_TRIALS;
           return el('div', { class: 'tr', role: 'row' },
             el('span', { role: 'cell', class: 'person' }, avatar(m.username, m.discord_avatar), el('b', {}, m.username)),
-            el('span', { role: 'cell', 'data-label': 'Discord' }, m.discord ? `${m.discord}${m.discord_id ? ' ✓' : ''}` : '—'),
+            el('span', { role: 'cell', 'data-label': 'Discord' }, m.discord ? `${m.discord}${m.discord_id ? ' (linked)' : ''}` : '—'),
             el('span', { role: 'cell', 'data-label': 'Courses' }, `${cDone} / ${COURSES.length}`),
-            el('span', { role: 'cell', 'data-label': 'Drill' }, pill(dDone ? 'approved' : 'pending', dDone ? '4/4 ✓' : 'Pending')),
+            el('span', { role: 'cell', 'data-label': 'Drill' }, pill(dDone ? 'approved' : 'pending', dDone ? '4/4' : 'Pending')),
             el('span', { role: 'cell', 'data-label': 'Trials' }, `${tPass} / ${REQUIRED_TRIALS}`),
-            el('span', { role: 'cell', 'data-label': 'Readiness' }, pill(ready ? 'approved' : 'learning', ready ? 'READY FOR SCOUT ✓' : 'In training')));
+            el('span', { role: 'cell', 'data-label': 'Readiness' }, pill(ready ? 'approved' : 'learning', ready ? 'Ready for Scout' : 'In training')));
         }));
 
         const shownTrials = trials.filter(t => staffTrialFilter === 'all' || t.status === staffTrialFilter);
         $('#staff-trials').replaceChildren(...shownTrials.map(t => {
           const fb = el('textarea', { rows: 2, maxlength: 800, placeholder: 'Grading feedback for trainee (mention thesis strength, socials, or red flags)' }, t.feedback || '');
-          const grade = status => run(sb.from('trial_submissions').update({ status, feedback: fb.value.trim() || null }).eq('id', t.id), status === 'passed' ? 'Trial marked Passed ✓' : 'Requested revision from trainee.');
+          const grade = status => run(sb.from('trial_submissions').update({ status, feedback: fb.value.trim() || null }).eq('id', t.id), status === 'passed' ? 'Trial marked Passed' : 'Requested revision from trainee.');
           return el('article', { class: `sub ${t.status === 'passed' ? 'approved' : t.status === 'needs_work' ? 'rejected' : 'pending'}` },
             el('div', { class: 'sub-top' }, pill(t.status, TRIAL_STATUS[t.status] || t.status), el('span', {}, `by ${nameOf(t.user_id)} · ${ago(t.created_at)}`)),
-            el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name, ' ↗')),
+            el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name)),
             el('p', {}, `${t.genre} · ${fmt(t.ccu)} CCU · ${fmt(t.visits)} visits · eff ${eff(t).toFixed(2)}`),
             el('p', { class: 'dossier-text' }, t.pitch),
             fb,
             el('div', { class: 'row-btns' },
-              el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => grade('passed') }, 'PASS TRIAL ✓'),
-              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => grade('needs_work') }, 'REQUEST REVISION'),
-              el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => promoteTrialToLive(t)) }, 'PROMOTE TO LIVE ↗')));
+              el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => grade('passed') }, 'Pass trial'),
+              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => grade('needs_work') }, 'Request revision'),
+              el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => promoteTrialToLive(t)) }, 'Promote to live')));
         }));
         $('#staff-trials-empty').hidden = shownTrials.length > 0;
       }
@@ -1977,7 +1979,7 @@
             const genre = data.subgenre || data.genre; addGenre(genre); if (genre && !sf.genre.value) sf.genre.value = genre;
             sf.ccu.value = data.playing ?? ''; sf.visits.value = data.visits ?? ''; sf.universe_id.value = data.universe_id;
             liveEff();
-            return say(note, `Filled in from Roblox ✓ ${data.creator_name ? `Made by ${data.creator_name}${data.creator_type === 'Group' ? ' (group)' : ''}, ` : ''}${likeText(data)} likes, last updated ${sinceText(daysSince(data.updated))}.`);
+            return say(note, `Filled in from Roblox. ${data.creator_name ? `Made by ${data.creator_name}${data.creator_type === 'Group' ? ' (group)' : ''}, ` : ''}${likeText(data)} likes, last updated ${sinceText(daysSince(data.updated))}.`);
           }
           await new Promise(res => setTimeout(res, 1500));
         }
@@ -1986,7 +1988,7 @@
     });
     const readGameForm = (f, msg) => {
       const v = k => (f[k] ? f[k].value.trim() : '');
-      const id = placeId(v('link'));
+      const id = placeId(v('Link'));
       if (!id) { say(msg, 'Paste a Roblox game link (roblox.com/games/…) or the place ID.', true); return null; }
       if (!v('name')) { say(msg, 'Add the game\'s name.', true); return null; }
       if (!v('genre')) { say(msg, 'Pick a genre.', true); return null; }
@@ -2020,7 +2022,7 @@
     function renderSubs() {
       $('#sub-mine-wrap').hidden = !isStaff();
       const mineOnly = !isStaff() || $('#sub-mine').checked;
-      $('#h-subs').textContent = isStaff() ? 'Review queue.' : 'Your submissions.';
+      $('#h-subs').textContent = isStaff() ? 'Review queue' : 'Your submissions.';
       const list = games.filter(g => (subFilter === 'all' || g.status === subFilter) && (!mineOnly || g.submitted_by === me.id));
       $('#subs').replaceChildren(...list.map(g => el('article', { class: `sub ${g.status}` },
         el('div', { class: 'sub-top' }, pill(g.status, STATUS[g.status]), el('span', {}, ago(g.created_at))),
@@ -2029,9 +2031,9 @@
         g.rating || g.review_comment ? el('p', {}, stars(g.rating), g.review_comment ? ` “${g.review_comment}”` : '') : '',
         socials(g),
         el('div', { class: 'sub-foot' }, el('span', {}, `by ${byName(g)}`),
-          el('button', { type: 'button', class: `btn btn-sm ${isStaff() && g.status === 'pending' ? 'btn-red' : 'btn-ghost'}`, onclick: () => openGame(g.id) }, isStaff() && g.status === 'pending' ? 'REVIEW' : 'DETAILS')))));
+          el('button', { type: 'button', class: `btn btn-sm ${isStaff() && g.status === 'pending' ? 'btn-red' : 'btn-ghost'}`, onclick: () => openGame(g.id) }, isStaff() && g.status === 'pending' ? 'Review' : 'Details')))));
       $('#subs-empty').hidden = list.length > 0;
-      $('#subs-empty').textContent = subFilter === 'pending' ? (isStaff() ? 'Nothing waiting for review. 🎉' : 'None of your games are waiting.') : 'Nothing here.';
+      $('#subs-empty').textContent = subFilter === 'pending' ? (isStaff() ? 'Nothing waiting for review.' : 'None of your games are waiting.') : 'Nothing here.';
     }
 
     /* ---------- outreach ---------- */
@@ -2058,7 +2060,7 @@
       });
       const list = [...rows.values()].map(r => ({ ...r, points: r.ok * 3 + r.total + r.stars + r.deals * 5 })).filter(r => r.points > 0).sort((a, b) => b.points - a.points || b.ok - a.ok);
       $('#leader').replaceChildren(...list.map((r, i) => el('li', { class: r.key === me.id ? 'me-row' : '' },
-        el('span', { class: 'pos' }, String(i + 1).padStart(2, '0')),
+        el('span', { class: 'pos' }, String(i + 1)),
         el('span', { class: 'person' }, avatar(r.name), el('span', {}, el('b', {}, r.name), el('small', {}, `${r.ok} of ${r.total} approved${r.deals ? ` · ${r.deals} deal${r.deals > 1 ? 's' : ''}` : ''}`))),
         el('span', {}, el('small', {}, 'Points'), el('b', {}, r.points)),
         el('span', {}, el('small', {}, 'Approved'), el('b', {}, r.ok)),
@@ -2077,10 +2079,10 @@
           const sel = el('select', { 'aria-label': `Role for ${t.username}` }, roleOptions('learning'));
           return el('div', { class: 'pending-row' },
             el('span', { class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username), el('small', {}, `signed up ${ago(t.created_at)}`))),
-            el('span', {}, el('small', { class: 'hint' }, 'Discord'), el('div', {}, t.discord ? `${t.discord}${t.discord_id ? ' ✓' : ''}` : '—'), t.roblox ? el('small', { class: 'hint' }, `Roblox: ${t.roblox}`) : ''),
+            el('span', {}, el('small', { class: 'hint' }, 'Discord'), el('div', {}, t.discord ? `${t.discord}${t.discord_id ? ' (linked)' : ''}` : '—'), t.roblox ? el('small', { class: 'hint' }, `Roblox: ${t.roblox}`) : ''),
             el('span', { class: 'row-btns' }, sel,
-              el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => run(sb.from('profiles').update({ status: 'approved', role: sel.value }).eq('id', t.id), `${t.username} is verified.`) }, 'VERIFY ✓'),
-              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => confirm(`Decline ${t.username}'s account?`) && run(sb.from('profiles').update({ status: 'rejected' }).eq('id', t.id), 'Declined.') }, 'DECLINE')));
+              el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => run(sb.from('profiles').update({ status: 'approved', role: sel.value }).eq('id', t.id), `${t.username} is verified.`) }, 'Verify'),
+              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => confirm(`Decline ${t.username}'s account?`) && run(sb.from('profiles').update({ status: 'rejected' }).eq('id', t.id), 'Declined.') }, 'Decline')));
         }));
         $('#pending-empty').hidden = pending.length > 0;
       }
@@ -2090,7 +2092,7 @@
         const edit = canEditMember(t);
         return el('div', { class: 'tr', role: 'row' },
           el('span', { role: 'cell', class: 'person' }, avatar(t.username, t.discord_avatar), el('span', {}, el('b', {}, t.username, t.id === me.id ? ' (you)' : ''))),
-          el('span', { role: 'cell', 'data-label': 'Discord' }, t.discord ? `${t.discord}${t.discord_id ? ' ✓' : ''}` : '—'),
+          el('span', { role: 'cell', 'data-label': 'Discord' }, t.discord ? `${t.discord}${t.discord_id ? ' (linked)' : ''}` : '—'),
           el('span', { role: 'cell', 'data-label': 'Roblox' }, t.roblox || '—'),
           el('span', { role: 'cell', 'data-label': 'Role' }, edit
             ? el('select', { 'aria-label': `Role for ${t.username}`, onchange: e => run(sb.from('profiles').update({ role: e.target.value }).eq('id', t.id), 'Role updated.') }, roleOptions(t.role))
@@ -2107,7 +2109,6 @@
 
     /* ---------- Live Discord Tickets & Custom Form Builder (Staff+) ---------- */
     let tfTab = 'tickets', tktFilter = 'open', activeTktId = null, fsubFilter = 'pending', editingFormId = 'staff-app', tfBound = false;
-    const PRIO_EMOJI = { low: '🟢', normal: '🟡', high: '🟠', urgent: '🔴' };
 
     const queueTicketAction = async (channel_id, action, payload = {}, okMsg = 'Sent to Discord bot!') => {
       const { error } = await sb.from('discord_ticket_actions').insert({
@@ -2129,29 +2130,29 @@
 
       const replyIn = el('textarea', { rows: 2, maxlength: 1800, placeholder: 'Type a reply to send directly into this Discord ticket, or save as a private Staff note…' });
       const prioSel = el('select', { 'aria-label': 'Priority', style: 'min-height:34px;padding:4px 8px;width:auto', onchange: e => queueTicketAction(chId, 'priority', { level: e.target.value }, `Priority → ${e.target.value}`) },
-        [['low', '🟢 Low'], ['normal', '🟡 Normal'], ['high', '🟠 High'], ['urgent', '🔴 Urgent']].map(([k, l]) => el('option', { value: k, selected: t.priority === k }, l)));
+        [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']].map(([k, l]) => el('option', { value: k, selected: t.priority === k }, l)));
 
       const feed = el('div', { class: 'ticket-feed' },
         ...(msgs && msgs.length
           ? msgs.map(m => el('div', { class: `tmsg${m.is_internal_note ? ' internal' : m.is_staff ? ' staff' : ''}` },
-              el('div', { class: 'tmsg-head' }, el('b', {}, m.is_internal_note ? `🔒 Staff Note · ${m.author_name}` : m.author_name), el('span', {}, ago(m.created_at))),
+              el('div', { class: 'tmsg-head' }, el('b', {}, m.is_internal_note ? `Staff note · ${m.author_name}` : m.author_name), el('span', {}, ago(m.created_at))),
               el('p', {}, m.content)))
           : [el('p', { class: 'empty' }, 'No messages mirrored yet. Messages posted in Discord appear here automatically.')]));
 
       box.replaceChildren(
         el('div', { class: 'box-head' },
           el('div', {},
-            el('span', { class: 'eyebrow' }, `TICKET #${String(t.ticket_num).padStart(3, '0')} · ${t.department.toUpperCase()} · ${t.status.toUpperCase()}`),
-            el('h2', { style: 'font-size:22px;margin-top:4px' }, `${PRIO_EMOJI[t.priority] || '🟡'} ${t.opener_name}`)),
+            el('span', { class: 'eyebrow' }, `Ticket #${String(t.ticket_num).padStart(3, '0')}, ${t.department}, ${t.status}`),
+            el('h2', { style: 'font-size:22px;margin-top:4px' }, t.opener_name)),
           el('div', { class: 'row-btns' },
             prioSel,
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'claim', {}, 'Updated ticket claim.') }, t.claimed_by_name ? `CLAIMED (${t.claimed_by_name})` : '✋ CLAIM'),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'staff_thread', {}, 'Creating private Staff Thread in Discord…') }, '🧵 STAFF THREAD'),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'escalate', {}, 'Escalated to Owners!') }, '🚨 ESCALATE'),
-            el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => queueTicketAction(chId, 'promote', {}, 'Promoting opener to Scout (Discord + Website)…') }, '⬆️ PROMOTE → SCOUT'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'claim', {}, 'Updated ticket claim.') }, t.claimed_by_name ? `Claimed (${t.claimed_by_name})` : 'Claim'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'staff_thread', {}, 'Creating private Staff Thread in Discord…') }, 'Staff thread'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => queueTicketAction(chId, 'escalate', {}, 'Escalated to Owners!') }, 'Escalate'),
+            el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => queueTicketAction(chId, 'promote', {}, 'Promoting opener to Scout (Discord + Website)…') }, 'Promote to Scout'),
             t.status === 'open'
-              ? el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: () => queueTicketAction(chId, 'close', { reason: `Closed via Dashboard by ${me.username}` }, 'Locking ticket in Discord…') }, '🔒 CLOSE')
-              : el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => queueTicketAction(chId, 'reopen', {}, 'Reopening ticket in Discord…') }, '🔓 REOPEN'))),
+              ? el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: () => queueTicketAction(chId, 'close', { reason: `Closed via Dashboard by ${me.username}` }, 'Locking ticket in Discord…') }, 'Close')
+              : el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => queueTicketAction(chId, 'reopen', {}, 'Reopening ticket in Discord…') }, 'Reopen'))),
         el('p', { class: 'muted small' }, `${t.subject || ''}${t.details ? ` — ${t.details}` : ''}`),
         feed,
         replyIn,
@@ -2159,12 +2160,12 @@
           el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: async () => {
             const text = replyIn.value.trim(); if (!text) return;
             if (await queueTicketAction(chId, 'reply', { text }, 'Reply sent to Discord!')) { replyIn.value = ''; setTimeout(() => loadTicketDetail(chId), 1500); }
-          } }, 'SEND REPLY TO DISCORD ↗'),
+          } }, 'Send reply to Discord'),
           el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async () => {
             const text = replyIn.value.trim(); if (!text) return;
             if (await queueTicketAction(chId, 'note', { text }, 'Private Staff note saved!')) { replyIn.value = ''; setTimeout(() => loadTicketDetail(chId), 1500); }
-          } }, 'ADD PRIVATE STAFF NOTE 🔒'),
-          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => loadTicketDetail(chId) }, 'REFRESH ↻'))
+          } }, 'Add private staff note'),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => loadTicketDetail(chId) }, 'Refresh'))
       );
       feed.scrollTop = feed.scrollHeight;
     };
@@ -2252,7 +2253,7 @@
         const row = readBuilderForm(); if (!row) return;
         busy($('button[type=submit]', e.currentTarget), async () => {
           const ok = await run(sb.from('discord_forms').upsert(row, { onConflict: 'id' }), `Saved form "${row.title}"!`);
-          if (ok) { editingFormId = row.id; say($('#fb-note'), `Saved! Use /form-panel ${row.id} in Discord or press POST FORM TO DISCORD.`); }
+          if (ok) { editingFormId = row.id; say($('#fb-note'), `Saved! Use /form-panel ${row.id} in Discord or press Post form to Discord.`); }
         });
       });
       $('#fb-post-now').addEventListener('click', e => {
@@ -2291,9 +2292,9 @@
             onclick: () => { loadTicketDetail(t.channel_id); renderTicketsAndForms(); },
           },
           el('div', { class: 'sub-top' },
-            el('b', {}, `${PRIO_EMOJI[t.priority] || '🟡'} #${String(t.ticket_num).padStart(3, '0')} · ${t.opener_name}`),
+            el('b', {}, `#${String(t.ticket_num).padStart(3, '0')} · ${t.opener_name}`),
             pill(t.status === 'open' ? 'approved' : 'suspended', t.status)),
-          el('small', {}, `${t.department} · ${t.claimed_by_name ? `Claimed: ${t.claimed_by_name}` : 'Unclaimed'} · ${ago(t.updated_at || t.created_at)}`)))
+          el('small', {}, `${t.priority && t.priority !== 'normal' ? `${t.priority.charAt(0).toUpperCase()}${t.priority.slice(1)} priority · ` : ''}${t.department} · ${t.claimed_by_name ? `Claimed: ${t.claimed_by_name}` : 'Unclaimed'} · ${ago(t.updated_at || t.created_at)}`)))
         : [el('p', { class: ticketsSchemaErr ? 'note err' : 'empty' }, emptyMsg)]));
       if (activeTktId && shownT.some(t => t.channel_id === activeTktId)) loadTicketDetail(activeTktId);
 
@@ -2326,8 +2327,8 @@
           ...ans.map(a => el('p', {}, el('b', {}, `${a.q}: `), a.a)),
           notesIn,
           el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => decide('accepted') }, 'ACCEPT ✓'),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => decide('denied') }, 'DENY')));
+            el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => decide('accepted') }, 'Accept'),
+            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => decide('denied') }, 'Deny')));
       }));
       $('#fsub-empty').hidden = shownSubs.length > 0;
     }
@@ -2450,7 +2451,7 @@
         el('p', { class: 'dossier-text' }, m.content),
         m.result_note ? el('p', { class: 'hint' }, m.result_note) : '',
         el('div', { class: 'row-btns' },
-          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => run(sb.from('discord_bot_messages').delete().eq('id', m.id), 'Removed from log.') }, 'DELETE LOG')))));
+          el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => run(sb.from('discord_bot_messages').delete().eq('id', m.id), 'Removed from log.') }, 'Delete log')))));
       $('#bm-empty').hidden = dBotMsgs.length > 0;
     }
 
@@ -2886,8 +2887,8 @@ grant insert, update, delete on public.site_games to authenticated;`;
                 type: 'button',
                 class: 'btn btn-red btn-sm',
                 onclick: ev => busy(ev.currentTarget, () => wmPublishGame(g, $('#sg-label')?.value))
-              }, alreadyHidden ? 'RESTORE & PUBLISH ↗' : 'PUBLISH TO SITE ↗'),
-              el('a', { class: 'btn btn-ghost btn-sm', href: g.url, target: '_blank', rel: 'noopener noreferrer' }, 'ROBLOX ↗')))
+              }, alreadyHidden ? 'Restore & publish' : 'Publish to site'),
+              el('a', { class: 'btn btn-ghost btn-sm', href: g.url, target: '_blank', rel: 'noopener noreferrer' }, 'Roblox')))
         );
         return;
       }
@@ -2911,12 +2912,12 @@ grant insert, update, delete on public.site_games to authenticated;`;
                   type: 'button',
                   class: 'btn btn-ghost btn-sm',
                   onclick: () => { sgPreviewGame = g; sgSearchHits = []; paintSgPreview(); }
-                }, 'PREVIEW'),
+                }, 'Preview'),
                 el('button', {
                   type: 'button',
                   class: 'btn btn-red btn-sm',
                   onclick: ev => busy(ev.currentTarget, () => wmPublishGame(g, $('#sg-label')?.value))
-                }, 'ADD ↗')))))
+                }, 'Add')))))
         );
         return;
       }
@@ -2961,7 +2962,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       if (form) form.reset();
       if ($('#sgr-form-title')) $('#sgr-form-title').textContent = 'Add a Group to the Website';
       if ($('#sgr-form-hint')) $('#sgr-form-hint').textContent = 'Live preview · Founder only';
-      if ($('#sgr-submit-btn')) $('#sgr-submit-btn').textContent = 'ADD GROUP TO SITE ↗';
+      if ($('#sgr-submit-btn')) $('#sgr-submit-btn').textContent = 'Add group to site';
       if ($('#sgr-cancel-edit')) $('#sgr-cancel-edit').hidden = true;
       paintSgrPreview();
     }
@@ -2976,7 +2977,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       form.description.value = g.description || '';
       if ($('#sgr-form-title')) $('#sgr-form-title').textContent = `Edit Group — ${g.name}`;
       if ($('#sgr-form-hint')) $('#sgr-form-hint').textContent = `Editing Group #${g.group_id}`;
-      if ($('#sgr-submit-btn')) $('#sgr-submit-btn').textContent = 'SAVE GROUP CHANGES ↗';
+      if ($('#sgr-submit-btn')) $('#sgr-submit-btn').textContent = 'Save group changes';
       if ($('#sgr-cancel-edit')) $('#sgr-cancel-edit').hidden = false;
       const meta = wmGroupMeta.get(String(g.group_id));
       sgrPreviewGroup = {
@@ -3113,7 +3114,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
             } else {
               sgSearchHits = res.results;
               paintSgPreview();
-              say(sgNote, `Found ${res.results.length} games — click ADD ↗ on the right one.`);
+              say(sgNote, `Found ${res.results.length} games — press Add on the right one.`);
             }
           } catch (err) {
             say(sgNote, err?.message || 'Could not add that game. Check the link and try again.', true);
@@ -3251,11 +3252,11 @@ grant insert, update, delete on public.site_games to authenticated;`;
                 onclick: async ev => {
                   try {
                     await navigator.clipboard.writeText(SITE_GAMES_SQL);
-                    ev.currentTarget.textContent = 'SQL COPIED ✓';
-                    setTimeout(() => { ev.currentTarget.textContent = 'COPY SETUP SQL'; }, 2000);
+                    ev.currentTarget.textContent = 'SQL copied';
+                    setTimeout(() => { ev.currentTarget.textContent = 'Copy setup SQL'; }, 2000);
                   } catch { toast('Copy failed — run supabase/setup.sql from the repo.', true); }
                 }
-              }, 'COPY SETUP SQL')))
+              }, 'Copy setup SQL')))
         );
         if (empty) empty.hidden = true;
         return;
@@ -3311,18 +3312,18 @@ grant insert, update, delete on public.site_games to authenticated;`;
             el('span', {}, `Universe #${g.universeId}`),
             g.placeId ? el('span', {}, `Place #${g.placeId}`) : ''),
           el('div', { class: 'row-btns' },
-            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON ROBLOX ↗'),
+            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'Open on Roblox'),
             g.isHidden
               ? el('button', {
                   type: 'button',
                   class: 'btn btn-ok btn-sm',
                   onclick: ev => busy(ev.currentTarget, () => wmRestoreGame(g))
-                }, 'RESTORE TO SITE')
+                }, 'Restore to site')
               : el('button', {
                   type: 'button',
                   class: 'btn btn-danger btn-sm',
                   onclick: ev => busy(ev.currentTarget, () => wmRemoveGame(g))
-                }, 'REMOVE FROM SITE'))
+                }, 'Remove from site'))
         );
       }));
 
@@ -3376,15 +3377,15 @@ grant insert, update, delete on public.site_games to authenticated;`;
           el('div', { class: 'wm-meta' },
             meta && meta.members != null ? el('span', {}, el('b', {}, Number(meta.members).toLocaleString()), ' Members') : '',
             meta && meta.gamesCount != null ? el('span', {}, el('b', {}, meta.gamesCount), ` Public ${meta.gamesCount === 1 ? 'Game' : 'Games'}`) : '',
-            !iconUrl ? el('span', { style: 'color:var(--red)' }, 'Logo missing') : ''),
+            !iconUrl ? el('span', { style: 'color:var(--danger)' }, 'Logo missing') : ''),
           g.description ? el('p', { class: 'wm-group-desc' }, g.description) : '',
           el('div', { class: 'row-btns' },
-            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'ROBLOX ↗'),
+            el('a', { class: 'btn btn-ghost btn-sm', href, target: '_blank', rel: 'noopener noreferrer' }, 'Roblox'),
             el('button', {
               type: 'button',
               class: 'btn btn-ghost btn-sm',
               onclick: () => wmStartEditGroup(g)
-            }, 'EDIT'),
+            }, 'Edit'),
             el('button', {
               type: 'button',
               class: 'btn btn-danger btn-sm',
@@ -3402,7 +3403,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
                   paintSiteGames();
                 });
               }
-            }, 'REMOVE FROM SITE'))
+            }, 'Remove from site'))
         );
       }));
 
@@ -3492,7 +3493,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       paintLocal();
       const f = $('#settings-form');
       ['signup', 'submit', 'review', 'deal'].forEach(k => { f['n_' + k].checked = data['notify_' + k]; });
-      $('#hook-state').textContent = data.webhook_set ? 'WEBHOOK CONNECTED ✓' : 'NO WEBHOOK YET';
+      $('#hook-state').textContent = data.webhook_set ? 'Webhook connected' : 'No webhook yet';
       const df = $('#discord-sync-form');
       if (df) {
         const dot = $('#settings-bot-dot');
@@ -3558,7 +3559,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
     // The old dashboard saved games in this browser on the same site, so they can be read directly.
     const localSubs = () => { try { const v = JSON.parse(localStorage.getItem('rushed-submissions')); return Array.isArray(v) ? v : []; } catch { return []; } };
     $('#import-local').addEventListener('click', () => importSubs(localSubs()));
-    const paintLocal = () => { const n = localSubs().length; $('#import-local').hidden = !n; $('#import-local').textContent = `IMPORT ${n} GAME${n === 1 ? '' : 'S'} FOUND IN THIS BROWSER`; };
+    const paintLocal = () => { const n = localSubs().length; $('#import-local').hidden = !n; $('#import-local').textContent = `Import ${n} game${n === 1 ? '' : 's'} found in this browser`; };
     async function importSubs(subs) {
       const msg = $('#import-note');
       const have = new Set(games.map(g => placeId(g.link)));
@@ -3624,7 +3625,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       const mine = g.submitted_by === me.id && !g.legacy_by;
       const canEdit = isStaff() || (mine && g.status === 'pending');
       const canDelete = isOwner() || (mine && g.status === 'pending');
-      $('#dlg-status').textContent = `${STATUS[g.status].toUpperCase()} · ${g.genre.toUpperCase()}`;
+      $('#dlg-status').textContent = `${STATUS[g.status]}, ${g.genre}`;
       $('#dlg-title').textContent = g.name;
       $('#dlg-sub').replaceChildren(`Sent by ${byName(g)} · ${ago(g.created_at)}`, g.reviewed_by ? ` · reviewed by ${nameOf(g.reviewed_by)}` : '');
       const body = $('#dlg-body');
@@ -3640,7 +3641,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
           metric('Day-1 retention', g.d1_retention != null ? `${g.d1_retention}%` : '—'),
           metric('Est. monthly Robux', g.est_monthly_robux != null ? fmt(g.est_monthly_robux) : '—'),
           metric('Rating', g.rating ? stars(g.rating) : '—')),
-        el('div', { class: 'charts' }, chart(hist, 'ccu', 'CCU history', '#f34b3f'), chart(hist, 'visits', 'Visits history', '#7658ef')),
+        el('div', { class: 'charts' }, chart(hist, 'ccu', 'CCU history', '#38BDF8'), chart(hist, 'visits', 'Visits history', '#3B82F6')),
         live ? el('div', { class: 'metrics' },
           metric('Likes', likeText(live), live.up_votes != null ? `${fmt(live.up_votes)} up · ${fmt(live.down_votes)} down` : ''),
           metric('Favorites', live.favorites != null ? fmt(live.favorites) : '—'),
@@ -3656,7 +3657,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
         const sForm = el('form', { class: 'inline', novalidate: true },
           el('label', {}, 'Current CCU', el('input', { name: 'ccu', type: 'number', min: 0, value: g.ccu, required: true })),
           el('label', {}, 'Total visits', el('input', { name: 'visits', type: 'number', min: 0, value: g.visits, required: true })),
-          el('button', { class: 'btn btn-red', type: 'submit' }, 'ADD SNAPSHOT'));
+          el('button', { class: 'btn btn-red', type: 'submit' }, 'Add snapshot'));
         const sNote = el('p', { class: 'note', role: 'status' });
         sForm.addEventListener('submit', e => {
           e.preventDefault();
@@ -3686,16 +3687,16 @@ grant insert, update, delete on public.site_games to authenticated;`;
         const review = status => run(sb.from('games').update({ status, rating: rating || null, review_comment: comment.value.trim() || null }).eq('id', g.id), status === 'approved' ? 'Approved.' : status === 'rejected' ? 'Passed.' : 'Moved back to waiting.').then(ok => ok && reopen());
         sections.push(el('section', { class: 'dlg-sec' }, el('h3', {}, g.status === 'pending' ? 'Review' : 'Change review'), rate, el('label', {}, 'Comment', comment),
           el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ok', onclick: () => review('approved') }, 'APPROVE ✓'),
-            el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => review('rejected') }, 'PASS'),
-            g.status !== 'pending' ? el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => review('pending') }, 'BACK TO WAITING') : '')));
+            el('button', { type: 'button', class: 'btn btn-ok', onclick: () => review('approved') }, 'Approve'),
+            el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => review('rejected') }, 'Pass'),
+            g.status !== 'pending' ? el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => review('pending') }, 'Back to waiting') : '')));
       }
 
       // edit / delete
       if (canEdit || canDelete) {
         const tools = el('div', { class: 'row-btns' });
-        if (canEdit) tools.append(el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => showEdit(g) }, 'EDIT DETAILS'));
-        if (canDelete) tools.append(el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => confirm(`Delete "${g.name}"? This can't be undone.`) && run(sb.from('games').delete().eq('id', g.id), 'Deleted.').then(ok => ok && dlg.close()) }, 'DELETE'));
+        if (canEdit) tools.append(el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => showEdit(g) }, 'Edit details'));
+        if (canDelete) tools.append(el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => confirm(`Delete "${g.name}"? This can't be undone.`) && run(sb.from('games').delete().eq('id', g.id), 'Deleted.').then(ok => ok && dlg.close()) }, 'Delete'));
         sections.push(el('section', { class: 'dlg-sec' }, tools));
       }
       body.replaceChildren(...sections);
@@ -3705,7 +3706,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
     const starBtnDlg = g => { const b = starBtn(g); b.addEventListener('click', () => setTimeout(reopen, 400)); return b; };
 
     function showEdit(g) {
-      const fields = [['name', 'Game name', 'text'], ['link', 'Roblox link or place ID', 'text'], ['genre', 'Genre', 'genre'], ['ccu', 'CCU', 'number'], ['visits', 'Visits', 'number'],
+      const fields = [['name', 'Game name', 'text'], ['Link', 'Roblox link or place ID', 'text'], ['genre', 'Genre', 'genre'], ['ccu', 'CCU', 'number'], ['visits', 'Visits', 'number'],
         ['discord_url', 'Discord invite', 'url'], ['x_url', 'X / Twitter', 'url'], ['avg_playtime_min', 'Avg playtime (min)', 'number'], ['d1_retention', 'Day-1 retention (%)', 'number'], ['est_monthly_robux', 'Est. monthly Robux', 'number']];
       const f = el('form', { class: 'form', novalidate: true });
       const grid = el('div', { class: 'form-grid' });
@@ -3717,7 +3718,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       });
       f.append(grid, el('label', {}, 'Notes', el('textarea', { name: 'notes', rows: 3, maxlength: 2000 }, g.notes || '')));
       const note = el('p', { class: 'note', role: 'status' });
-      f.append(el('div', { class: 'row-btns' }, el('button', { class: 'btn btn-red', type: 'submit' }, 'SAVE ↗'), el('button', { class: 'btn btn-ghost', type: 'button', onclick: reopen }, 'CANCEL')), note);
+      f.append(el('div', { class: 'row-btns' }, el('button', { class: 'btn btn-red', type: 'submit' }, 'Save'), el('button', { class: 'btn btn-ghost', type: 'button', onclick: reopen }, 'Cancel')), note);
       $('#dlg-body').replaceChildren(f);
       fillGenreSelects(); f.genre.value = g.genre;
       f.addEventListener('submit', e => {
@@ -3734,7 +3735,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
     let incGames = [], incEntries = [], incSettings = null, incErr = null, incBound = false, incLoading = null, incSearch = [], incShow = 50;
     const INC_KIND = { estimated: 'Estimated', confirmed: 'Confirmed', payout: 'Payout' };
     const INC_SOURCE = { creatorexchange: 'CreatorExchange', roblox_creator_hub: 'Roblox Creator Hub', roblox_devex: 'Roblox DevEx', payment_record: 'Payment record', other: 'Other' };
-    const CX_STATUS = { waiting: ['pending', 'Waiting'], ok: ['approved', 'Reading ✓'], no_data: ['rejected', 'No estimate'], not_found: ['rejected', 'Not on CX'], blocked: ['declined', 'Blocked · manual'], error: ['declined', 'Error'] };
+    const CX_STATUS = { waiting: ['pending', 'Waiting'], ok: ['approved', 'Reading'], no_data: ['rejected', 'No estimate'], not_found: ['rejected', 'Not on CX'], blocked: ['declined', 'Blocked · manual'], error: ['declined', 'Error'] };
     const money = (v, cur) => (v == null ? '—' : cur === 'USD'
       ? '$' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       : 'R$ ' + Math.round(Number(v)).toLocaleString());
@@ -3843,7 +3844,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
         !st ? '' : !st.cx_enabled ? 'CreatorExchange auto-read is off'
           : st.blocked_until && new Date(st.blocked_until) > new Date() ? `CreatorExchange paused until ${new Date(st.blocked_until).toLocaleString()}`
           : `CreatorExchange auto-read on${st.last_ok ? ` · last answer ${ago(st.last_ok)}` : ''}`,
-        st && isIncomeEditor() ? el('button', { type: 'button', class: 'link', style: 'margin-left:6px;background:none;border:0;padding:0;cursor:pointer;color:var(--purple);font:inherit',
+        st && isIncomeEditor() ? el('button', { type: 'button', class: 'Link', style: 'margin-left:6px;background:none;border:0;padding:0;cursor:pointer;color:var(--purple);font:inherit',
           onclick: () => incRun(sb.from('income_settings').update({ cx_enabled: !st.cx_enabled }).eq('id', true), st.cx_enabled ? 'Automatic reading turned off.' : 'Automatic reading turned on.') }, st.cx_enabled ? 'turn off' : 'turn on') : '');
 
       paintIncomeCharts(y);
@@ -3885,14 +3886,14 @@ grant insert, update, delete on public.site_games to authenticated;`;
       const days = Array.from({ length: 90 }, (_, i) => y - 89 + i);
       const daily = list => days.map(d => windowSum(list, d, d).value);
       const robux = incChart('Robux per day', days.map(d => day(dstr(d) + 'T12:00:00Z')),
-        [{ name: 'Estimated', color: '#7658ef', values: daily(pick('estimated', 'ROBUX')) }, { name: 'Confirmed', color: '#2fb46c', values: daily(pick('confirmed', 'ROBUX')) }],
+        [{ name: 'Estimated', color: '#38BDF8', values: daily(pick('estimated', 'ROBUX')) }, { name: 'Confirmed', color: '#34D399', values: daily(pick('confirmed', 'ROBUX')) }],
         'ROBUX', 'No Robux figures in the last 90 days yet.');
       // USD by month (last 12 months)
       const now = new Date(), months = [];
       for (let i = 11; i >= 0; i--) { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)); months.push([dnum(d.toISOString()), dnum(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString()), d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' })]); }
       const monthly = list => months.map(([a, b]) => windowSum(list, a, b).value);
       const usd = incChart('USD per month', months.map(m => m[2]),
-        [{ name: 'Payouts received', color: '#f34b3f', values: monthly(pick('payout', 'USD')) }, { name: 'Confirmed', color: '#2fb46c', values: monthly(pick('confirmed', 'USD')) }],
+        [{ name: 'Payouts received', color: '#3B82F6', values: monthly(pick('payout', 'USD')) }, { name: 'Confirmed', color: '#34D399', values: monthly(pick('confirmed', 'USD')) }],
         'USD', 'No USD figures in the last 12 months yet.');
       $('#inc-charts').replaceChildren(robux, usd);
     }
@@ -3915,7 +3916,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
             el('small', {}, sum(payU) != null && sum(payR) != null ? `+ ${money(sum(payR), 'ROBUX')}` : sum(payU) != null || sum(payR) != null ? 'received' : 'none yet')),
           el('span', { role: 'cell', class: 'inc-hide-md' }, g.cx_auto ? pill(cls, txt) : pill('', 'Manual only'),
             el('small', {}, g.cx_checked_at ? `checked ${ago(g.cx_checked_at)}` : 'not checked yet')),
-          el('span', { role: 'cell' }, el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openIncomeGame(g.id) }, 'DETAILS'))) };
+          el('span', { role: 'cell' }, el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openIncomeGame(g.id) }, 'Details'))) };
       }).sort((a, b) => (b.yd ?? -1) - (a.yd ?? -1) || a.g.name.localeCompare(b.g.name));
       $('#inc-rows').replaceChildren(...rows.map(r => r.html));
       $('#inc-rows-empty').hidden = incGames.length > 0;
@@ -3926,7 +3927,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       const href = /^https:\/\//i.test(e.source_url || '') ? e.source_url : null;
       const label = INC_SOURCE[e.source] || e.source;
       return el('span', { role: 'cell', class: 'inc-hide-md' },
-        href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label + ' ↗') : label,
+        href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label) : label,
         el('small', {}, [e.source_detail, e.entered_by ? `by ${nameOf(e.entered_by)}` : 'read automatically', e.corrected ? `corrected${e.updated_by ? ` by ${nameOf(e.updated_by)}` : ''}${e.original_amount != null ? ` (was ${money(e.original_amount, e.currency)})` : ''}` : ''].filter(Boolean).join(' · ')),
         e.evidence ? el('small', { title: e.evidence }, `Read: “${e.evidence.slice(0, 80)}${e.evidence.length > 80 ? '…' : ''}”`) : '');
     };
@@ -4019,7 +4020,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
         return el('div', { class: 'inc-result' },
           r.thumb_url ? el('img', { src: r.thumb_url, alt: '', loading: 'lazy' }) : '',
           el('div', {}, el('b', {}, r.name), el('small', {}, `${r.creator_name ? `by ${r.creator_name} · ` : ''}Universe #${r.universe_id} · ${fmt(r.visits)} visits · ${fmt(r.playing)} playing`)),
-          tracked ? pill('approved', 'Tracked') : el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => trackIncomeGame(r)) }, 'TRACK ↗'));
+          tracked ? pill('approved', 'Tracked') : el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => trackIncomeGame(r)) }, 'Track'));
       }));
     }
 
@@ -4105,7 +4106,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
           el('label', { class: 'span-2' }, 'Source link', el('input', { name: 'source_url', type: 'url', value: e.source_url || '' })),
           el('label', { class: 'span-2' }, 'Note', el('input', { name: 'note', maxlength: 500, value: e.note || '' }))));
       const note = el('p', { class: 'note', role: 'status' });
-      f.append(el('div', { class: 'row-btns' }, el('button', { class: 'btn btn-red', type: 'submit' }, 'SAVE CORRECTION ↗'), el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'CANCEL')), note);
+      f.append(el('div', { class: 'row-btns' }, el('button', { class: 'btn btn-red', type: 'submit' }, 'Save correction'), el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancel')), note);
       f.addEventListener('submit', ev => {
         ev.preventDefault();
         const row = readIncomeEntry(f, note); if (!row) return;
@@ -4113,7 +4114,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
         busy($('button[type=submit]', f), async () => { if (await incRun(sb.from('income_entries').update(row).eq('id', e.id), 'Correction saved.')) dlg.close(); });
       });
       openId = null;
-      $('#dlg-status').textContent = 'INCOME · CORRECTION';
+      $('#dlg-status').textContent = 'Income correction';
       $('#dlg-title').textContent = `${money(e.amount, e.currency)} · ${periodText(e)}`;
       $('#dlg-sub').textContent = `Source: ${INC_SOURCE[e.source] || e.source}${e.entered_by ? ` · added by ${nameOf(e.entered_by)}` : ' · read automatically'}`;
       $('#dlg-body').replaceChildren(f);
@@ -4132,8 +4133,8 @@ grant insert, update, delete on public.site_games to authenticated;`;
           metric('Confirmed (all)', sum('confirmed', 'ROBUX') != null ? money(sum('confirmed', 'ROBUX'), 'ROBUX') : '—', sum('confirmed', 'USD') != null ? `+ ${money(sum('confirmed', 'USD'), 'USD')}` : ''),
           metric('Payouts (all)', sum('payout', 'USD') != null ? money(sum('payout', 'USD'), 'USD') : '—', sum('payout', 'ROBUX') != null ? `+ ${money(sum('payout', 'ROBUX'), 'ROBUX')}` : '')),
         el('div', { class: 'row-btns' },
-          g.place_id ? el('a', { class: 'btn btn-ghost btn-sm', href: `https://www.roblox.com/games/${g.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON ROBLOX ↗') : '',
-          /^https:\/\//.test(g.cx_url || '') ? el('a', { class: 'btn btn-ghost btn-sm', href: g.cx_url, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN ON CREATOR EXCHANGE ↗') : ''),
+          g.place_id ? el('a', { class: 'btn btn-ghost btn-sm', href: `https://www.roblox.com/games/${g.place_id}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open on Roblox') : '',
+          /^https:\/\//.test(g.cx_url || '') ? el('a', { class: 'btn btn-ghost btn-sm', href: g.cx_url, target: '_blank', rel: 'noopener noreferrer' }, 'Open on Creator Exchange') : ''),
         el('p', { class: 'muted small' }, 'CreatorExchange: ', g.cx_auto ? pill(cls, txt) : pill('', 'Manual only'),
           ` ${g.cx_checked_at ? `last checked ${ago(g.cx_checked_at)}` : 'not checked yet'}${g.cx_ok_at ? ` · last read ${ago(g.cx_ok_at)}` : ''}${g.cx_name ? ` · page: “${g.cx_name}”` : ''}`),
         g.cx_note ? el('p', { class: 'notes' }, g.cx_note) : '',
@@ -4149,13 +4150,13 @@ grant insert, update, delete on public.site_games to authenticated;`;
           el('p', { class: 'hint' }, 'RUSHED share = game total × (100% − revenue paid to others) × ownership. It applies to all of this game\'s figures that were entered as the game\'s total.'));
         const note = el('p', { class: 'note', role: 'status' });
         f.append(el('div', { class: 'row-btns' },
-          el('button', { class: 'btn btn-red', type: 'submit' }, 'SAVE ↗'),
+          el('button', { class: 'btn btn-red', type: 'submit' }, 'Save'),
           el('button', { class: 'btn btn-ghost', type: 'button', onclick: ev => busy(ev.currentTarget, async () => {
             const { data, error } = await sb.rpc('income_cx_fetch', { gid: g.id });
             say(note, error ? friendly(error) : data, !!error);
             setTimeout(() => sb.rpc('income_tick').then(async () => { await incReload(); if (dlg.open) openIncomeGame(g.id); }), 8000);
-          }) }, 'CHECK CREATOREXCHANGE NOW ↻'),
-          el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => confirm(`Stop tracking "${g.name}"? All of its income entries are deleted too. Export a CSV first if you need them.`) && incRun(sb.from('income_games').delete().eq('id', g.id), 'Stopped tracking.').then(ok => ok && dlg.close()) }, 'STOP TRACKING')), note);
+          }) }, 'Check CreatorExchange now'),
+          el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => confirm(`Stop tracking "${g.name}"? All of its income entries are deleted too. Export a CSV first if you need them.`) && incRun(sb.from('income_games').delete().eq('id', g.id), 'Stopped tracking.').then(ok => ok && dlg.close()) }, 'Stop tracking')), note);
         f.addEventListener('submit', ev => {
           ev.preventDefault();
           const own = Number(f.own.value), rs = Number(f.rs.value), cx = f.cx.value.trim();
@@ -4171,7 +4172,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       sections.push(el('section', { class: 'dlg-sec' }, el('h3', {}, `Income entries (${mine.length})`),
         mine.length ? el('div', { class: 'table income-entries', role: 'table' }, mine.slice(0, 60).map(entryRow)) : el('p', { class: 'empty' }, 'No income recorded for this game yet.')));
       openId = null;
-      $('#dlg-status').textContent = `INCOME · UNIVERSE #${g.universe_id}`;
+      $('#dlg-status').textContent = `Income, universe #${g.universe_id}`;
       $('#dlg-title').textContent = g.name;
       $('#dlg-sub').textContent = `${g.creator_name ? `by ${g.creator_name} · ` : ''}tracked since ${new Date(g.created_at).toLocaleDateString()}`;
       $('#dlg-body').replaceChildren(...sections);

@@ -3,34 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#171719">
-  <meta name="robots" content="noindex">
-  <title>RUSHED Scouting Dashboard</title>
+  <meta name="theme-color" content="#080D18">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>RUSHED</title>
   <script>
-    (function () { try { var s = localStorage.getItem('rushed-theme'); if (s ? s === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {} })();
+    (function () { try { if (localStorage.getItem('rushed-theme-v2') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {} })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" href="../mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="dash.css?v={{v}}">
 </head>
 <body data-page="app" data-root="../">
+  <div class="mb-backdrop" aria-hidden="true"><!-- @backdrop --></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"/></symbol><symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol><symbol id="i-radar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4M11 8v6M8 11h6"/></symbol><symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.500 7h7M8.500 12h.01M12 12h.01M15.500 12h.01M8.500 16h.01M12 16h.01M15.500 16h.01"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.500v7M8.500 12h7"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13 6.500 5h11L20 13v6H4zM4 13h4.500l1.500 2.500h4l1.500-2.500H20"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C10 4.500 7 4 3.500 4v14c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4C17 4 14 4.500 12 6zM12 6v14"/></symbol><symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-11"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.600 3.500 5.500"/></symbol><symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3 7h18v3.500a1.500 1.500 0 0 0 0 3V17H3v-3.500a1.500 1.500 0 0 0 0-3zM14 7v2M14 11v2M14 15v2"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-5 4v-4H4z"/></symbol><symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M14.800 9c-.5-1-1.500-1.500-2.800-1.500-1.600 0-2.800.8-2.800 2.100 0 3 5.800 1.500 5.800 4.600 0 1.400-1.300 2.300-3 2.300-1.500 0-2.600-.6-3.100-1.700M12 5.800v12.400"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c2.500 2.500 3.500 5.300 3.500 8.500s-1 6-3.500 8.500c-2.500-2.500-3.500-5.300-3.500-8.500s1-6 3.500-8.500z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 4v4h-4"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol></defs></svg>
   <!-- ============ Signed out / waiting screens ============ -->
   <div class="auth" id="auth-view">
-    <aside class="auth-side">
-      <a class="logo" href="../"><span class="logo-mark">R</span><span>RUSHED<b>.</b><small>SCOUTING DASHBOARD</small></span></a>
-      <div class="auth-pitch">
-        <h1>SCOUTING<br>WITHOUT THE <em>GRIND.</em></h1>
-        <ul class="perks">
-          <li><b>Target Games</b> High-potential games ranked by their Efficiency Factor (CCU vs. total visits).</li>
-          <li><b>Direct socials</b> Discord and X links on every game, so you skip the manual searching.</li>
-          <li><b>Deep analytics</b> CCU and visit history charts, growth rate, playtime, retention and revenue estimates.</li>
-          <li><b>Filters</b> Narrow it down by genre, minimum CCU or growth rate to hit your niche.</li>
-        </ul>
-      </div>
-      <p class="auth-foot">Learning or Scout role required · <a href="../">rushed main site ↗</a></p>
-    </aside>
+    <header class="auth-top"><a class="logo" href="../" title="RUSHED main site"><span class="logo-mark">R</span><span>RUSHED<b>.</b></span></a></header>
 
     <main class="auth-main">
       <div class="setup-warn" id="setup-warn" hidden>
@@ -38,42 +28,39 @@
       </div>
 
       <form class="card" id="login-form" novalidate>
-        <span class="eyebrow">SIGN IN</span>
-        <h2>Welcome back, scout.</h2>
+        <h1>Sign in</h1>
         <button class="btn btn-discord" type="button" id="discord-login-btn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028ZM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z"/></svg>
-          SIGN IN WITH DISCORD ↗
+          Sign in with Discord
         </button>
-        <p class="hint">Links your account &amp; syncs your RUSHED Discord server role (Learning, Scout, etc.).</p>
-        <div class="or-sep">or sign in with email</div>
+        <p class="hint">Use the Discord account you have in the RUSHED server.</p>
+        <div class="or-sep">or use your email</div>
         <label>Email<input name="email" type="email" autocomplete="email" required></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-        <button class="btn btn-red" type="submit">SIGN IN ↗</button>
+        <button class="btn btn-red" type="submit">Sign in</button>
         <p class="note" id="login-note" role="alert"></p>
-        <div class="card-links"><button type="button" class="link" id="forgot-open">Forgot password?</button><a class="link" href="signup/">Create an account ↗</a></div>
+        <div class="card-links"><button type="button" class="link" id="forgot-open">Forgot password?</button><a class="link" href="signup/">Create an account</a></div>
       </form>
 
       <form class="card" id="forgot-form" hidden novalidate>
-        <span class="eyebrow">RESET PASSWORD</span>
-        <h2>Forgot it? No worries.</h2>
+        <h1>Reset your password</h1>
         <p class="muted">We'll email you a link to choose a new password.</p>
         <label>Email<input name="email" type="email" autocomplete="email" required></label>
-        <button class="btn btn-red" type="submit">SEND RESET LINK ↗</button>
+        <button class="btn btn-red" type="submit">Send reset link</button>
         <p class="note" id="forgot-note" role="status"></p>
-        <div class="card-links"><button type="button" class="link" data-auth="login">← Back to sign in</button></div>
+        <div class="card-links"><button type="button" class="link" data-auth="login">Back to sign in</button></div>
       </form>
 
       <form class="card" id="reset-form" hidden novalidate>
-        <span class="eyebrow">NEW PASSWORD</span>
-        <h2>Choose a new password.</h2>
+        <h1>Choose a new password</h1>
         <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
         <label>Repeat it<input name="repeat" type="password" autocomplete="new-password" minlength="8" required></label>
-        <button class="btn btn-red" type="submit">SAVE PASSWORD ↗</button>
+        <button class="btn btn-red" type="submit">Save password</button>
         <p class="note" id="reset-note" role="status"></p>
       </form>
 
       <div class="card" id="pending-view" hidden>
-        <span class="eyebrow" id="pending-eyebrow">WAITING FOR VERIFICATION</span>
+        <span class="eyebrow" id="pending-eyebrow">Waiting for verification</span>
         <h2 id="pending-title">You're almost in.</h2>
         <div class="discord-box" id="pending-discord-box">
           <div class="d-head">
@@ -83,9 +70,9 @@
           <p class="muted small" id="pending-sync-note">Link your Discord account to automatically get your role from the RUSHED Discord server (Learning, Scout, Scout Lead, etc.).</p>
           <div id="pending-code-out" hidden></div>
           <div class="row-btns">
-            <button class="btn btn-discord btn-sm" type="button" id="pending-link-discord">LINK DISCORD ↗</button>
-            <button class="btn btn-ghost btn-sm" type="button" id="pending-bot-code">LINK WITH /link CODE</button>
-            <button class="btn btn-red btn-sm" type="button" id="pending-sync-now" hidden>SYNC ROLE NOW ↻</button>
+            <button class="btn btn-discord btn-sm" type="button" id="pending-link-discord">Link Discord</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="pending-bot-code">Link with /link code</button>
+            <button class="btn btn-red btn-sm" type="button" id="pending-sync-now" hidden>Sync role now</button>
           </div>
           <p class="note" id="pending-discord-err" role="status"></p>
         </div>
@@ -97,7 +84,7 @@
             <li>Once verified or given a role in Discord, refresh this page.</li>
           </ol>
         </div>
-        <div class="row-btns"><button class="btn btn-red" type="button" id="pending-refresh">CHECK AGAIN ↻</button><button class="btn btn-ghost" type="button" data-signout>SIGN OUT</button></div>
+        <div class="row-btns"><button class="btn btn-red" type="button" id="pending-refresh">Check again</button><button class="btn btn-ghost" type="button" data-signout>Sign out</button></div>
       </div>
     </main>
   </div>
@@ -105,32 +92,32 @@
   <!-- ============ The dashboard ============ -->
   <div class="app" id="app-view" hidden>
     <aside class="side">
-      <a class="logo" href="../" title="RUSHED main site"><span class="logo-mark">R</span><span>RUSHED<b>.</b><small>SCOUTING</small></span></a>
+      <a class="logo" href="../" title="RUSHED main site"><span class="logo-mark">R</span><span>RUSHED<b>.</b></span></a>
       <nav class="side-nav" aria-label="Dashboard">
         <div class="nav-group">
           <span class="nav-label">Explore</span>
-          <a href="#overview" data-view="overview"><i>◎</i><span class="nav-txt"><b>Overview</b><small>Home &amp; quick launch</small></span></a>
-          <a href="#gems" data-view="gems"><i>◆</i><span class="nav-txt"><b>Target Games</b><small>Vetted acquisition targets</small></span></a>
-          <a href="#suggestions" data-view="suggestions"><i>✦</i><span class="nav-txt"><b>Auto-Finder</b><small>Live Roblox discovery scan</small></span></a>
+          <a href="#overview" data-view="overview"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg><span class="nav-txt">Overview</span></a>
+          <a href="#gems" data-view="gems"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg><span class="nav-txt">Target games</span></a>
+          <a href="#suggestions" data-view="suggestions"><svg class="ico" aria-hidden="true"><use href="#i-radar"/></svg><span class="nav-txt">Auto-finder</span></a>
         </div>
         <div class="nav-group">
           <span class="nav-label">Scouting</span>
-          <a href="#tools" data-view="tools"><i>⌘</i><span class="nav-txt"><b>Scout Tools</b><small>Calculators, lookup &amp; openers</small></span></a>
-          <a href="#submit" data-view="submit" data-scout><i>＋</i><span class="nav-txt"><b>Submit a Game</b><small>Send a find for review</small></span></a>
-          <a href="#submissions" data-view="submissions" data-scout><i>☰</i><span class="nav-txt"><b>Review Queue</b><small>Pending &amp; past reviews</small></span><span class="badge" id="badge-subs" hidden></span></a>
-          <a href="#outreach" data-view="outreach" data-scout><i>✉</i><span class="nav-txt"><b>Dev Outreach</b><small>Messages to closed deals</small></span></a>
+          <a href="#tools" data-view="tools"><svg class="ico" aria-hidden="true"><use href="#i-calc"/></svg><span class="nav-txt">Scout tools</span></a>
+          <a href="#submit" data-view="submit" data-scout><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span class="nav-txt">Submit a game</span></a>
+          <a href="#submissions" data-view="submissions" data-scout><svg class="ico" aria-hidden="true"><use href="#i-inbox"/></svg><span class="nav-txt">Review queue</span><span class="badge" id="badge-subs" hidden></span></a>
+          <a href="#outreach" data-view="outreach" data-scout><svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg><span class="nav-txt">Dev outreach</span></a>
         </div>
         <div class="nav-group">
-          <span class="nav-label">Academy &amp; Team</span>
-          <a href="#training" data-view="training"><i>◈</i><span class="nav-txt"><b>Scout Academy</b><small>Courses, drill &amp; trials</small></span><span class="badge" id="badge-training" hidden></span></a>
-          <a href="#leaderboard" data-view="leaderboard"><i>▲</i><span class="nav-txt"><b>Leaderboard</b><small>Top scout rankings</small></span></a>
-          <a href="#team" data-view="team"><i>☺</i><span class="nav-txt"><b>Team &amp; Roles</b><small>Members &amp; verification</small></span><span class="badge" id="badge-team" hidden></span></a>
-          <a href="#tickets" data-view="tickets" data-staff><i>🎫</i><span class="nav-txt"><b>Tickets &amp; Forms</b><small>Discord tickets &amp; staff apps</small></span><span class="badge" id="badge-tickets" hidden></span></a>
-          <a href="#messenger" data-view="messenger" data-founder><i>💬</i><span class="nav-txt"><b>Bot Messenger</b><small>Founder anonymous DMs</small></span></a>
-          <a href="#income" data-view="income" data-income hidden><i>$</i><span class="nav-txt"><b>Income</b><small>Studio earnings per game</small></span></a>
-          <a href="#site-games" data-view="site-games" data-founder><i>🌐</i><span class="nav-txt"><b>Website Manager</b><small>Games &amp; groups on the site</small></span></a>
-          <a href="#activity" data-view="activity" data-staff><i>⟲</i><span class="nav-txt"><b>Activity Log</b><small>Full team history</small></span></a>
-          <a href="#settings" data-view="settings" data-owner><i>⚙</i><span class="nav-txt"><b>Owner Settings</b><small>Discord bot &amp; webhooks</small></span></a>
+          <span class="nav-label">Team</span>
+          <a href="#training" data-view="training"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span class="nav-txt">Scout academy</span><span class="badge" id="badge-training" hidden></span></a>
+          <a href="#leaderboard" data-view="leaderboard"><svg class="ico" aria-hidden="true"><use href="#i-bars"/></svg><span class="nav-txt">Leaderboard</span></a>
+          <a href="#team" data-view="team"><svg class="ico" aria-hidden="true"><use href="#i-people"/></svg><span class="nav-txt">Team</span><span class="badge" id="badge-team" hidden></span></a>
+          <a href="#tickets" data-view="tickets" data-staff><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg><span class="nav-txt">Tickets and forms</span><span class="badge" id="badge-tickets" hidden></span></a>
+          <a href="#messenger" data-view="messenger" data-founder><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span class="nav-txt">Bot messenger</span></a>
+          <a href="#income" data-view="income" data-income hidden><svg class="ico" aria-hidden="true"><use href="#i-coin"/></svg><span class="nav-txt">Income</span></a>
+          <a href="#site-games" data-view="site-games" data-founder><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg><span class="nav-txt">Website manager</span></a>
+          <a href="#activity" data-view="activity" data-staff><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><span class="nav-txt">Activity log</span></a>
+          <a href="#settings" data-view="settings" data-owner><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg><span class="nav-txt">Settings</span></a>
         </div>
       </nav>
       <div class="side-foot">
@@ -139,9 +126,9 @@
           <span><b id="me-name"></b><small id="me-role"></small></span>
         </a>
         <div class="side-tools">
-          <button class="icon-btn" type="button" id="theme-btn" title="Light / dark mode" aria-label="Switch light or dark mode">☾</button>
-          <button class="icon-btn" type="button" id="refresh-btn" title="Refresh data" aria-label="Refresh data">↻</button>
-          <button class="icon-btn" type="button" data-signout title="Sign out" aria-label="Sign out">⏻</button>
+          <button class="icon-btn" type="button" id="theme-btn" title="Light / dark mode" aria-label="Switch light or dark mode"><svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg></button>
+          <button class="icon-btn" type="button" id="refresh-btn" title="Refresh data" aria-label="Refresh data"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" type="button" data-signout title="Sign out" aria-label="Sign out"><svg class="ico" aria-hidden="true"><use href="#i-out"/></svg></button>
         </div>
       </div>
     </aside>
@@ -151,44 +138,44 @@
 
       <!-- Overview -->
       <section class="view" id="view-overview" aria-labelledby="h-overview">
-        <header class="view-head"><div><span class="eyebrow">OVERVIEW</span><h1 id="h-overview">Hey <span id="hello-name"></span>.</h1></div>
-          <a class="btn btn-red" href="#submit" data-scout>SUBMIT A GAME ↗</a>
-          <a class="btn btn-discord" href="#training" id="ov-training-cta" hidden>OPEN TRAINING &amp; TRIALS ↗</a></header>
+        <header class="view-head"><div><h1 id="h-overview">Hey <span id="hello-name"></span>.</h1></div>
+          <a class="btn btn-red" href="#submit" data-scout>Submit a game</a>
+          <a class="btn btn-discord" href="#training" id="ov-training-cta" hidden>Open training and trials</a></header>
         <div class="banner" id="learning-banner" hidden>
           <div>
             <b>Learning Mode (View-Only + Courses &amp; Trials)</b>
             <p>You can explore Target Games and Auto-Finder in view-only mode. Complete your Scout Academy courses, drill, and 3 trial dossiers to earn the Scout role in Discord!</p>
           </div>
-          <a class="btn btn-discord btn-sm" href="#training">START ACADEMY ↗</a>
-        </div>
-        <div class="quick-grid">
-          <a class="quick-card" href="#gems"><i class="qc-ico">◆</i><b>Target Games</b><small>Browse vetted acquisition targets ranked by efficiency.</small></a>
-          <a class="quick-card" href="#suggestions"><i class="qc-ico">✦</i><b>Auto-Finder</b><small>Live Roblox scan with thumbnails &amp; takeover scores.</small></a>
-          <a class="quick-card" href="#tools"><i class="qc-ico">⌘</i><b>Scout Tools</b><small>Efficiency calculator, DevEx estimator &amp; quick lookup.</small></a>
-          <a class="quick-card" href="#training"><i class="qc-ico">◈</i><b>Scout Academy</b><small>Interactive courses, case-study drill &amp; trial dossiers.</small></a>
+          <a class="btn btn-discord btn-sm" href="#training">Start academy</a>
         </div>
         <div class="stats">
-          <div class="stat"><span>TARGET GAMES</span><b id="st-gems">0</b></div>
-          <div class="stat"><span>AVG EFFICIENCY</span><b id="st-eff">—</b><small>CCU per 1K visits</small></div>
-          <div class="stat"><span id="st-pending-label">WAITING FOR REVIEW</span><b id="st-pending">0</b></div>
-          <div class="stat"><span>DEALS CLOSED</span><b id="st-deals">0</b></div>
+          <div class="stat"><b id="st-gems">0</b><span>Target games</span></div>
+          <div class="stat"><b id="st-eff">—</b><span>Average efficiency</span></div>
+          <div class="stat"><b id="st-pending">0</b><span id="st-pending-label">Waiting for review</span></div>
+          <div class="stat"><b id="st-deals">0</b><span>Deals closed</span></div>
         </div>
-        <div class="grid-2">
-          <div class="box"><div class="box-head"><b>Top targets by efficiency</b><a class="link" href="#gems">SEE ALL ↗</a></div><ol class="rank" id="ov-top"></ol><p class="empty" id="ov-top-empty">No approved target games yet.</p></div>
-          <div class="box"><div class="box-head"><b>Fastest growing</b><span class="hint">CCU change, last 7 days</span></div><ol class="rank" id="ov-growth"></ol><p class="empty" id="ov-growth-empty">Growth shows up once a game's stats have been updated at least twice.</p></div>
+        <div class="ov">
+          <section class="panel ov-main">
+            <header class="panel-head"><b>Best targets right now</b><span>Efficiency</span></header>
+            <ol class="rank" id="ov-top"></ol><p class="empty" id="ov-top-empty">No approved target games yet.</p>
+            <footer class="panel-foot"><span>Players online per 1,000 visits</span><a class="link" href="#gems">All target games</a></footer>
+          </section>
+          <div class="ov-side">
+            <section class="panel"><header class="panel-head"><b>Growing fastest</b><span>Last 7 days</span></header>
+              <ol class="rank" id="ov-growth"></ol><p class="empty" id="ov-growth-empty">Growth shows up once a game's stats have been updated at least twice.</p></section>
+            <section class="panel"><header class="panel-head"><b>Your watchlist</b></header>
+              <ul class="rank" id="ov-watch"></ul><p class="empty" id="ov-watch-empty">Star a game to keep it here.</p></section>
+          </div>
         </div>
-        <div class="grid-2">
-          <div class="box"><div class="box-head"><b>Your watchlist</b><span class="hint">★ a game to save it</span></div><ul class="rank" id="ov-watch"></ul><p class="empty" id="ov-watch-empty">Nothing saved yet.</p></div>
-          <div class="box"><div class="box-head"><b>Latest activity</b></div><ul class="feed" id="ov-feed"></ul><p class="empty" id="ov-feed-empty">Nothing yet.</p></div>
-        </div>
+        <section class="panel"><header class="panel-head"><b>Latest activity</b></header>
+          <ul class="feed" id="ov-feed"></ul><p class="empty" id="ov-feed-empty">Nothing yet.</p></section>
       </section>
 
       <!-- Scout Tools -->
       <section class="view" id="view-tools" hidden aria-labelledby="h-tools">
         <header class="view-head">
           <div>
-            <span class="eyebrow">SCOUT TOOLS</span>
-            <h1 id="h-tools">Calculators, scripts &amp; utilities.</h1>
+            <h1 id="h-tools">Scout tools</h1>
             <p class="muted">Everything you need to run deal discovery, value a Roblox game, copy situation-ready scripts, look up live stats, and run Discord bot commands.</p>
           </div>
         </header>
@@ -197,17 +184,17 @@
         <div class="tools-bar">
           <div class="tools-bar-top">
             <div class="chips" id="tools-tabs" role="tablist" aria-label="Scout tool sections">
-              <button type="button" data-tool-tab="valuation" aria-pressed="true">🧮 Discovery &amp; Valuation</button>
-              <button type="button" data-tool-tab="scripts" aria-pressed="false">💬 Scripts &amp; Playbook</button>
-              <button type="button" data-tool-tab="calculators" aria-pressed="false">📊 Takeover &amp; DevEx</button>
-              <button type="button" data-tool-tab="lookup" aria-pressed="false">🔎 Lookup &amp; Research</button>
-              <button type="button" data-tool-tab="commands" aria-pressed="false">🤖 Bot Commands</button>
+              <button type="button" data-tool-tab="valuation" aria-pressed="true">Discovery &amp; Valuation</button>
+              <button type="button" data-tool-tab="scripts" aria-pressed="false">Scripts &amp; Playbook</button>
+              <button type="button" data-tool-tab="calculators" aria-pressed="false">Takeover &amp; DevEx</button>
+              <button type="button" data-tool-tab="lookup" aria-pressed="false">Lookup &amp; Research</button>
+              <button type="button" data-tool-tab="commands" aria-pressed="false">Bot Commands</button>
               <button type="button" data-tool-tab="all" aria-pressed="false">All Tools</button>
             </div>
             <div class="tools-search-wrap">
-              <i class="tools-search-ico" aria-hidden="true">⌕</i>
+              <svg class="ico tools-search-ico" aria-hidden="true"><use href="#i-search"/></svg>
               <input id="tools-search" type="search" placeholder="Search tools, scripts, or commands…" aria-label="Search Scout Tools">
-              <button type="button" class="tools-search-clear" id="tools-search-clear" hidden>CLEAR</button>
+              <button type="button" class="tools-search-clear" id="tools-search-clear" hidden>Clear</button>
             </div>
           </div>
           <p class="hint" id="tools-search-status" hidden></p>
@@ -220,7 +207,7 @@
           <div class="box form" id="tool-discovery-box" data-tool-card data-keywords="discovery questions valuation calculator ownership monthly revenue robux devex retention d1 d7 session time ad spend organic ballpark price multiple payback scout commission finder fee handoff">
             <div class="box-head">
               <b>Deal Discovery &amp; Valuation Calculator</b>
-              <span class="hint">5-question dev intake → live fair valuation &amp; founder handoff</span>
+              <span class="hint">Five answers from the dev give you a fair price</span>
             </div>
             <p class="muted small">Fill in the 5 details gathered once a developer replies to automatically calculate net monthly profit, fair acquisition range, payback multiple, deal verdict, and estimated scout commission.</p>
 
@@ -282,9 +269,9 @@
             <ul class="why" id="dv-why"></ul>
 
             <div class="row-btns">
-              <button type="button" class="btn btn-red btn-sm" id="dv-copy-handoff">COPY FOUNDER HANDOFF SUMMARY</button>
-              <button type="button" class="btn btn-discord btn-sm" id="dv-open-script">OPEN DISCOVERY QUESTIONS SCRIPT ↗</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="dv-reset">RESET</button>
+              <button type="button" class="btn btn-red btn-sm" id="dv-copy-handoff">Copy founder handoff summary</button>
+              <button type="button" class="btn btn-discord btn-sm" id="dv-open-script">Open discovery questions script</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="dv-reset">Reset</button>
             </div>
           </div>
         </div>
@@ -313,7 +300,7 @@
                     <span class="script-cat" id="sc-active-cat">—</span>
                     <b id="sc-active-title" style="display:block;font-size:17px">Select a script</b>
                   </div>
-                  <button type="button" class="btn btn-discord btn-sm" id="sc-copy">COPY MESSAGE</button>
+                  <button type="button" class="btn btn-discord btn-sm" id="sc-copy">Copy message</button>
                 </div>
                 <p class="muted small" id="sc-active-when"></p>
 
@@ -336,8 +323,8 @@
 
                 <textarea id="sc-out" class="script-out" rows="12" aria-label="Rendered message script"></textarea>
                 <div class="row-btns">
-                  <button type="button" class="btn btn-red btn-sm" id="sc-copy-2">COPY MESSAGE</button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="sc-reset-text">RESET TO TEMPLATE</button>
+                  <button type="button" class="btn btn-red btn-sm" id="sc-copy-2">Copy message</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="sc-reset-text">Reset to template</button>
                 </div>
               </div>
             </div>
@@ -391,7 +378,7 @@
               <p class="muted small">Paste any Roblox game URL or Place ID to pull live CCU, visits, likes, Efficiency Factor, creator info, and check whether it's already on the dashboard.</p>
               <div class="inline">
                 <label>Roblox Link or Place ID<input id="tl-input" placeholder="https://www.roblox.com/games/…" required></label>
-                <button class="btn btn-red" type="submit">LOOK UP ↗</button>
+                <button class="btn btn-red" type="submit">Look up</button>
               </div>
               <p class="note" id="tl-note" role="status"></p>
               <div id="tl-result" hidden></div>
@@ -400,15 +387,15 @@
             <!-- Creator Exchange Quick Research -->
             <form class="box form" id="tool-cx-form" novalidate data-tool-card data-keywords="creator exchange cx analytics revenue thumbnails explorer research">
               <div class="box-head"><b>Creator Exchange Quick Research</b><span class="hint">Analytics, revenue &amp; thumbnails</span></div>
-              <p class="muted small">Jump straight into <b>creatorexchange.io</b> to check estimated revenue, player trends, or thumbnails for any Roblox game. Every game card on the dashboard also has a 1-click <code>CX ↗</code> link.</p>
+              <p class="muted small">Jump straight into <b>creatorexchange.io</b> to check estimated revenue, player trends, or thumbnails for any Roblox game. Every game card on the dashboard also has a 1-click <code>CX</code> Link.</p>
               <div class="inline">
                 <label>Search a game on Creator Exchange<input id="tcx-q" placeholder="e.g. Brookhaven, Pet Simulator, Obby…" required></label>
-                <button class="btn btn-discord" type="submit">SEARCH CX ↗</button>
+                <button class="btn btn-discord" type="submit">Search CX</button>
               </div>
               <div class="row-btns">
-                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/search" target="_blank" rel="noopener noreferrer">BROWSE ANALYTICS ↗</a>
-                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/thumbnails" target="_blank" rel="noopener noreferrer">THUMBNAIL EXPLORER ↗</a>
-                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/" target="_blank" rel="noopener noreferrer">OPEN CREATOR EXCHANGE ↗</a>
+                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/search" target="_blank" rel="noopener noreferrer">Browse analytics</a>
+                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/thumbnails" target="_blank" rel="noopener noreferrer">Thumbnail explorer</a>
+                <a class="btn btn-ghost btn-sm" href="https://creatorexchange.io/" target="_blank" rel="noopener noreferrer">Open Creator Exchange</a>
               </div>
             </form>
           </div>
@@ -427,8 +414,7 @@
       <section class="view" id="view-training" hidden aria-labelledby="h-train">
         <header class="view-head">
           <div>
-            <span class="eyebrow">RUSHED SCOUT ACADEMY</span>
-            <h1 id="h-train">Certification &amp; Trials.</h1>
+            <h1 id="h-train">Scout academy</h1>
             <p class="muted">Complete the curriculum, pass the practical case-study drill, and get 3 vetted trial dossiers approved by Staff to qualify for the official Scout role.</p>
           </div>
           <span class="pill learning" id="train-summary-pill">0% Certified</span>
@@ -443,8 +429,8 @@
             <button type="button" data-train-tab="staff" aria-pressed="false" data-staff>Staff Grading</button>
           </div>
           <div class="row-btns">
-            <button type="button" class="btn btn-ghost btn-sm" id="train-prev-tab" title="Previous section">← BACK</button>
-            <button type="button" class="btn btn-red btn-sm" id="train-next-tab" title="Next section">NEXT →</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="train-prev-tab" title="Previous section">Back</button>
+            <button type="button" class="btn btn-red btn-sm" id="train-next-tab" title="Next section">Next</button>
           </div>
         </div>
 
@@ -476,7 +462,7 @@
         <div class="train-panel" id="train-panel-drill" hidden>
           <div class="box">
             <div class="box-head"><b>Practical Drill · "Scout or Pass?"</b><span class="pill learning" id="drill-status-pill">Not passed yet</span></div>
-            <p class="muted">Evaluate each real-world style Roblox game below as if you were presenting it to RUSHED Management. Decide whether to <b>SCOUT</b> (submit for acquisition review) or <b>PASS</b> (reject due to weak economics or red flags). You need <b>4/4</b> to clear this gate.</p>
+            <p class="muted">Evaluate each real-world style Roblox game below as if you were presenting it to RUSHED Management. Decide whether to <b>Scout</b> (submit for acquisition review) or <b>Pass</b> (reject due to weak economics or red flags). You need <b>4/4</b> to clear this gate.</p>
           </div>
           <form id="drill-form" class="drill-wrap" novalidate></form>
           <p class="note" id="drill-note" role="status"></p>
@@ -499,7 +485,7 @@
               <label>Acquisition thesis (why this game?)<textarea name="thesis" rows="3" minlength="20" maxlength="900" required placeholder="Break down Efficiency Factor, like ratio, update gap, retention/core loop, and how RUSHED could grow it."></textarea></label>
               <label>Developer &amp; socials found<input name="socials" required maxlength="300" placeholder="e.g. Solo dev @username · discord.gg/… · X @handle (or 'None found yet — checked profile & group')"></label>
               <label>Risks &amp; red flags checked<textarea name="risks" rows="2" minlength="10" maxlength="600" required placeholder="Note any copyright/IP risk, botted-traffic check, monetization gaps, or competition."></textarea></label>
-              <div class="row-btns"><button class="btn btn-discord" type="submit">SUBMIT TRIAL DOSSIER ↗</button></div>
+              <div class="row-btns"><button class="btn btn-discord" type="submit">Submit trial dossier</button></div>
               <p class="note" id="trial-note" role="status"></p>
             </form>
             <div class="box">
@@ -513,7 +499,7 @@
         <!-- Tab 5: Staff Grading & Trainee Roster -->
         <div class="train-panel" id="train-panel-staff" data-staff hidden>
           <div class="box">
-            <div class="box-head"><b>Trainee Certification Roster</b><span class="hint">Once a trainee hits READY FOR SCOUT, assign their Scout role in Discord</span></div>
+            <div class="box-head"><b>Trainee Certification Roster</b><span class="hint">Once a trainee is ready for Scout, assign their Scout role in Discord</span></div>
             <div class="table roster-table" role="table" aria-label="Trainees">
               <div class="tr th" role="row"><span role="columnheader">Trainee</span><span role="columnheader">Discord</span><span role="columnheader">Courses</span><span role="columnheader">Drill</span><span role="columnheader">Trials</span><span role="columnheader">Readiness</span></div>
               <div id="staff-trainees" role="rowgroup"></div>
@@ -536,9 +522,9 @@
 
       <!-- Target Games -->
       <section class="view" id="view-gems" hidden aria-labelledby="h-gems">
-        <header class="view-head"><div><span class="eyebrow">TARGET GAMES</span><h1 id="h-gems">Vetted acquisition targets.</h1>
+        <header class="view-head"><div><h1 id="h-gems">Target games</h1>
           <p class="muted">Games reviewed and approved by Staff. Ranked by Efficiency Factor so scouts know which developers to prioritize.</p></div>
-          <button class="btn btn-ghost" type="button" id="gems-export">EXPORT CSV ↓</button></header>
+          <button class="btn btn-ghost" type="button" id="gems-export">Export CSV</button></header>
         <div class="filters">
           <label class="f-search">Search<input id="f-q" type="search" placeholder="Game or scout"></label>
           <label>Genre<select id="f-genre"></select></label>
@@ -558,9 +544,9 @@
 
       <!-- Suggestions -->
       <section class="view" id="view-suggestions" hidden aria-labelledby="h-sug">
-        <header class="view-head"><div><span class="eyebrow">SUGGESTIONS</span><h1 id="h-sug">Games we could take over.</h1>
+        <header class="view-head"><div><h1 id="h-sug">Auto-finder</h1>
           <p class="muted" id="rbx-status"></p></div>
-          <button class="btn btn-ghost" type="button" id="scan-now" hidden>SCAN ROBLOX NOW ↻</button></header>
+          <button class="btn btn-ghost" type="button" id="scan-now" hidden>Scan Roblox now</button></header>
         <p class="setup-warn wide" id="rbx-error" hidden></p>
         <p class="muted">Pulled from Roblox's discovery lists and searches every few hours. The takeover score (0–100) favours games with a strong efficiency factor, good likes, a quiet owner (no recent updates), a size you could actually take on, a solo developer and growing CCU.</p>
         <div class="filters filters-sug">
@@ -581,7 +567,7 @@
 
       <!-- Submit -->
       <section class="view" id="view-submit" hidden aria-labelledby="h-submit">
-        <header class="view-head"><div><span class="eyebrow">SUBMIT A GAME</span><h1 id="h-submit">Found something special?</h1></div></header>
+        <header class="view-head"><div><h1 id="h-submit">Submit a game</h1></div></header>
         <form class="box form" id="submit-form" novalidate>
           <div class="form-grid">
             <label class="span-2">Roblox game link or place ID<input name="link" required placeholder="https://www.roblox.com/games/…"><span class="note" id="lookup-note" role="status"></span></label>
@@ -602,14 +588,14 @@
             </div>
           </details>
           <label>Notes<textarea name="notes" rows="4" maxlength="2000" placeholder="Why is this one worth a look? Owner contact, update schedule, anything useful."></textarea></label>
-          <div class="row-btns"><button class="btn btn-red" type="submit">SEND FOR REVIEW ↗</button></div>
+          <div class="row-btns"><button class="btn btn-red" type="submit">Send for review</button></div>
           <p class="note" id="submit-note" role="status"></p>
         </form>
       </section>
 
       <!-- Submissions -->
       <section class="view" id="view-submissions" hidden aria-labelledby="h-subs">
-        <header class="view-head"><div><span class="eyebrow">SUBMISSIONS</span><h1 id="h-subs">Review queue.</h1></div></header>
+        <header class="view-head"><div><h1 id="h-subs">Review queue</h1></div></header>
         <div class="chips" id="sub-chips" role="group" aria-label="Filter by status">
           <button type="button" data-f="pending" aria-pressed="true">Waiting</button><button type="button" data-f="approved" aria-pressed="false">Approved</button>
           <button type="button" data-f="rejected" aria-pressed="false">Passed</button><button type="button" data-f="all" aria-pressed="false">All</button>
@@ -621,14 +607,14 @@
 
       <!-- Outreach -->
       <section class="view" id="view-outreach" hidden aria-labelledby="h-out">
-        <header class="view-head"><div><span class="eyebrow">OUTREACH</span><h1 id="h-out">Who's been contacted.</h1></div></header>
+        <header class="view-head"><div><h1 id="h-out">Dev outreach</h1></div></header>
         <p class="muted">Track every approved game from first message to closed deal. Change a game's status here or in its details.</p>
         <div class="board" id="outreach"></div>
       </section>
 
       <!-- Leaderboard -->
       <section class="view" id="view-leaderboard" hidden aria-labelledby="h-lb">
-        <header class="view-head"><div><span class="eyebrow">LEADERBOARD</span><h1 id="h-lb">Top scouts.</h1></div></header>
+        <header class="view-head"><div><h1 id="h-lb">Leaderboard</h1></div></header>
         <p class="muted">3 points per approved game, 1 per submission, plus review stars and 5 per closed deal.</p>
         <ol class="leader" id="leader"></ol>
         <p class="empty" id="leader-empty">No submissions yet.</p>
@@ -636,11 +622,11 @@
 
       <!-- Team -->
       <section class="view" id="view-team" hidden aria-labelledby="h-team">
-        <header class="view-head"><div><span class="eyebrow">TEAM</span><h1 id="h-team">The scouting team.</h1></div></header>
+        <header class="view-head"><div><h1 id="h-team">Team</h1></div></header>
         <div class="box" id="pending-box" data-owner>
           <div class="box-head"><b>Waiting for verification</b><span class="hint">Check their ticket in #🎫│d-access matches the email</span></div>
           <div id="pending-list"></div>
-          <p class="empty" id="pending-empty">No one is waiting. 🎉</p>
+          <p class="empty" id="pending-empty">No one is waiting.</p>
         </div>
         <div class="table team-table" role="table" aria-label="Team members">
           <div class="tr th" role="row"><span role="columnheader">Member</span><span role="columnheader">Discord</span><span role="columnheader">Roblox</span><span role="columnheader">Role</span><span role="columnheader">Status</span><span role="columnheader">Joined</span></div>
@@ -652,15 +638,14 @@
       <section class="view" id="view-tickets" hidden aria-labelledby="h-tickets">
         <header class="view-head">
           <div>
-            <span class="eyebrow">STAFF OPERATIONS</span>
-            <h1 id="h-tickets">Tickets &amp; Custom Forms.</h1>
+            <h1 id="h-tickets">Tickets and forms</h1>
             <p class="muted">Handle live Discord tickets right from the dashboard, or build and review custom Discord application forms (like Staff Applications).</p>
           </div>
         </header>
 
         <div class="chips" id="tf-tabs" role="tablist" aria-label="Tickets and Forms sections">
-          <button type="button" data-tf-tab="tickets" aria-pressed="true">🎫 Live Discord Tickets</button>
-          <button type="button" data-tf-tab="forms" aria-pressed="false">📋 Custom Form Builder &amp; Applications</button>
+          <button type="button" data-tf-tab="tickets" aria-pressed="true">Live Discord Tickets</button>
+          <button type="button" data-tf-tab="forms" aria-pressed="false">Custom Form Builder &amp; Applications</button>
         </div>
 
         <!-- Panel 1: Live Discord Tickets -->
@@ -686,7 +671,7 @@
                 <b>Custom Discord Form Builder</b>
                 <div class="row-btns">
                   <select id="fb-select" aria-label="Choose form to edit" style="min-height:34px;padding:4px 8px;width:auto"></select>
-                  <button type="button" class="btn btn-ghost btn-sm" id="fb-new">+ NEW</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="fb-new">+ new</button>
                 </div>
               </div>
               <p class="muted small">Configure any form (like Staff Applications), then press <b>Post Form to Discord</b> — or run <code>/form-panel &lt;id&gt;</code> in any Discord channel.</p>
@@ -706,9 +691,9 @@
               <div id="fb-questions" style="display:grid;gap:8px"></div>
               <label class="check"><input type="checkbox" name="enabled" checked> Form accepts new submissions</label>
               <div class="row-btns">
-                <button type="submit" class="btn btn-red">SAVE FORM ↗</button>
-                <button type="button" class="btn btn-discord" id="fb-post-now">POST FORM TO DISCORD ↗</button>
-                <button type="button" class="btn btn-ghost" id="fb-delete">DELETE</button>
+                <button type="submit" class="btn btn-red">Save form</button>
+                <button type="button" class="btn btn-discord" id="fb-post-now">Post form to Discord</button>
+                <button type="button" class="btn btn-ghost" id="fb-delete">Delete</button>
               </div>
               <p class="note" id="fb-note" role="status"></p>
             </form>
@@ -732,8 +717,7 @@
       <section class="view" id="view-messenger" hidden aria-labelledby="h-msg">
         <header class="view-head">
           <div>
-            <span class="eyebrow">FOUNDER ONLY · BOT MESSENGER</span>
-            <h1 id="h-msg">Send as RUSHED Bot.</h1>
+            <h1 id="h-msg">Bot messenger</h1>
           </div>
           <span class="bot-dot" id="msg-bot-dot">Bot offline</span>
         </header>
@@ -800,7 +784,7 @@
             </label>
 
             <div class="row-btns">
-              <button type="submit" class="btn btn-discord">SEND AS RUSHED BOT ↗</button>
+              <button type="submit" class="btn btn-discord">Send as RUSHED bot</button>
             </div>
             <p class="note" id="bm-note" role="status"></p>
           </form>
@@ -817,22 +801,21 @@
       <section class="view" id="view-site-games" hidden aria-labelledby="h-site-games">
         <header class="view-head">
           <div>
-            <span class="eyebrow">FOUNDER ONLY · WEBSITE MANAGER</span>
-            <h1 id="h-site-games">Manage games &amp; groups on the site.</h1>
+            <h1 id="h-site-games">Website manager</h1>
             <p class="muted">Add, edit, hide, or restore any Roblox game or group on the public RUSHED website. Changes go live within 15 seconds.</p>
           </div>
           <div class="row-btns">
-            <a class="btn btn-ghost btn-sm" href="../games/" target="_blank" rel="noopener noreferrer">VIEW PUBLIC GAMES ↗</a>
-            <a class="btn btn-ghost btn-sm" href="../branches/" target="_blank" rel="noopener noreferrer">VIEW BRANCHES ↗</a>
+            <a class="btn btn-ghost btn-sm" href="../games/" target="_blank" rel="noopener noreferrer">View public games</a>
+            <a class="btn btn-ghost btn-sm" href="../branches/" target="_blank" rel="noopener noreferrer">View branches</a>
           </div>
         </header>
 
         <!-- 4-stat summary strip -->
         <div class="stats" aria-label="Website summary">
-          <div class="stat"><span>GROUPS LIVE</span><b id="wm-st-groups">0</b><small id="wm-st-groups-sub">Active Roblox branches</small></div>
-          <div class="stat"><span>GAMES LIVE ON SITE</span><b id="wm-st-live-games">0</b><small id="wm-st-live-sub">Across groups, code &amp; dashboard</small></div>
-          <div class="stat"><span>ADDED VIA DASHBOARD</span><b id="wm-st-dash-games">0</b><small id="wm-st-dash-sub">Custom games in site_games</small></div>
-          <div class="stat"><span>HIDDEN / REMOVED</span><b id="wm-st-hidden-games">0</b><small id="wm-st-hidden-sub">1-click restore anytime</small></div>
+          <div class="stat"><b id="wm-st-groups">0</b><span>Groups live</span><small id="wm-st-groups-sub">Active Roblox branches</small></div>
+          <div class="stat"><b id="wm-st-live-games">0</b><span>Games live on site</span><small id="wm-st-live-sub">Across groups, code &amp; dashboard</small></div>
+          <div class="stat"><b id="wm-st-dash-games">0</b><span>Added via dashboard</span><small id="wm-st-dash-sub">Custom games in site_games</small></div>
+          <div class="stat"><b id="wm-st-hidden-games">0</b><span>Hidden / removed</span><small id="wm-st-hidden-sub">1-click restore anytime</small></div>
         </div>
 
         <!-- Clean sub-tabs -->
@@ -859,9 +842,9 @@
                 <input name="label" id="sg-label" maxlength="40" value="RUSHED" placeholder="RUSHED">
               </label>
               <div class="wm-add-btns">
-                <button type="button" class="btn btn-discord" id="sg-lookup-btn">SEARCH / PREVIEW</button>
-                <button type="submit" class="btn btn-red" id="sg-submit-btn">ADD TO SITE ↗</button>
-                <button type="button" class="btn btn-ghost" id="sg-clear-btn" hidden>CLEAR</button>
+                <button type="button" class="btn btn-discord" id="sg-lookup-btn">Search / preview</button>
+                <button type="submit" class="btn btn-red" id="sg-submit-btn">Add to site</button>
+                <button type="button" class="btn btn-ghost" id="sg-clear-btn" hidden>Clear</button>
               </div>
             </div>
             <p class="note" id="sg-note" role="status"></p>
@@ -874,11 +857,11 @@
                 <b>All Games on the Website</b>
                 <span class="hint" id="sg-count" style="margin-left:8px"></span>
               </div>
-              <button type="button" class="btn btn-ghost btn-sm" id="sg-refresh-catalog">REFRESH CATALOG ↻</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="sg-refresh-catalog">Refresh catalog</button>
             </div>
             <div class="wm-controls">
               <div class="tools-search-wrap">
-                <i class="tools-search-ico" aria-hidden="true">⌕</i>
+                <svg class="ico tools-search-ico" aria-hidden="true"><use href="#i-search"/></svg>
                 <input id="sg-catalog-search" type="search" placeholder="Search games by name, ID, genre, or group…" aria-label="Search website games">
               </div>
               <div class="chips" id="sg-filter-chips" role="group" aria-label="Filter website games by source">
@@ -906,7 +889,7 @@
               <label>Roblox group link or Group ID
                 <input name="link" id="sgr-link" required placeholder="https://www.roblox.com/communities/35022311/Toaster-Productionz or 35022311">
               </label>
-              <button type="button" class="btn btn-discord" id="sgr-preview-btn">PREVIEW GROUP</button>
+              <button type="button" class="btn btn-discord" id="sgr-preview-btn">Preview group</button>
             </div>
             <div id="sgr-preview" class="wm-preview-wrap" hidden></div>
             <div class="form-grid">
@@ -918,8 +901,8 @@
               </label>
             </div>
             <div class="row-btns">
-              <button type="submit" class="btn btn-red" id="sgr-submit-btn">ADD GROUP TO SITE ↗</button>
-              <button type="button" class="btn btn-ghost" id="sgr-cancel-edit" hidden>CANCEL EDIT</button>
+              <button type="submit" class="btn btn-red" id="sgr-submit-btn">Add group to site</button>
+              <button type="button" class="btn btn-ghost" id="sgr-cancel-edit" hidden>Cancel edit</button>
             </div>
             <p class="note" id="sgr-note" role="status"></p>
           </form>
@@ -930,11 +913,11 @@
                 <b>Groups on the Website</b>
                 <span class="hint" id="sgr-count" style="margin-left:8px"></span>
               </div>
-              <button type="button" class="btn btn-discord btn-sm" id="sgr-refresh-logos">FIX / REFRESH LOGOS ↻</button>
+              <button type="button" class="btn btn-discord btn-sm" id="sgr-refresh-logos">Fix / refresh logos</button>
             </div>
             <div class="wm-controls">
               <div class="tools-search-wrap">
-                <i class="tools-search-ico" aria-hidden="true">⌕</i>
+                <svg class="ico tools-search-ico" aria-hidden="true"><use href="#i-search"/></svg>
                 <input id="sgr-search" type="search" placeholder="Filter groups by name, Group ID, or lead…" aria-label="Search website groups">
               </div>
             </div>
@@ -949,28 +932,27 @@
       <section class="view" id="view-income" hidden aria-labelledby="h-income">
         <header class="view-head">
           <div>
-            <span class="eyebrow">STUDIO INCOME</span>
-            <h1 id="h-income">What RUSHED earns.</h1>
+            <h1 id="h-income">Income</h1>
           </div>
           <div class="row-btns">
-            <button class="btn btn-ghost" type="button" id="inc-export">EXPORT CSV ↓</button>
-            <button class="btn btn-ghost" type="button" id="inc-check-all" data-owner>CHECK CREATOREXCHANGE ↻</button>
+            <button class="btn btn-ghost" type="button" id="inc-export">Export CSV</button>
+            <button class="btn btn-ghost" type="button" id="inc-check-all" data-owner>Check CreatorExchange</button>
           </div>
         </header>
         <p class="muted" style="margin:-10px 0 0">Robux and USD are always kept apart. <b>Estimated</b> figures come from CreatorExchange's public estimates, <b>confirmed</b> figures are real earnings from the Roblox Creator Hub, and <b>payouts</b> are money RUSHED actually received. Every number shows where it came from. Days with no data are left empty, never filled in.</p>
         <p class="setup-warn wide" id="inc-setup" hidden></p>
 
         <div class="stats">
-          <div class="stat"><span>Total estimated · RUSHED share</span><b id="inc-t-est">—</b><small id="inc-t-est-sub"></small></div>
-          <div class="stat"><span>Total confirmed · RUSHED share</span><b id="inc-t-conf">—</b><small id="inc-t-conf-sub"></small></div>
-          <div class="stat"><span>Payouts received</span><b id="inc-t-pay">—</b><small id="inc-t-pay-sub"></small></div>
-          <div class="stat"><span>Last updated</span><b id="inc-t-upd" style="font-size:22px">—</b><small id="inc-t-upd-sub"></small></div>
+          <div class="stat"><b id="inc-t-est">—</b><span>Total estimated · RUSHED share</span><small id="inc-t-est-sub"></small></div>
+          <div class="stat"><b id="inc-t-conf">—</b><span>Total confirmed · RUSHED share</span><small id="inc-t-conf-sub"></small></div>
+          <div class="stat"><b id="inc-t-pay">—</b><span>Payouts received</span><small id="inc-t-pay-sub"></small></div>
+          <div class="stat"><b id="inc-t-upd" style="font-size:22px">—</b><span>Last updated</span><small id="inc-t-upd-sub"></small></div>
         </div>
         <div class="stats">
-          <div class="stat"><span>Daily · latest day</span><b id="inc-d">—</b><small id="inc-d-sub"></small></div>
-          <div class="stat"><span>Weekly · last 7 days</span><b id="inc-w">—</b><small id="inc-w-sub"></small></div>
-          <div class="stat"><span>Monthly · last 30 days</span><b id="inc-m">—</b><small id="inc-m-sub"></small></div>
-          <div class="stat"><span>Tracked games</span><b id="inc-games-n">0</b><small id="inc-cx-state"></small></div>
+          <div class="stat"><b id="inc-d">—</b><span>Daily · latest day</span><small id="inc-d-sub"></small></div>
+          <div class="stat"><b id="inc-w">—</b><span>Weekly · last 7 days</span><small id="inc-w-sub"></small></div>
+          <div class="stat"><b id="inc-m">—</b><span>Monthly · last 30 days</span><small id="inc-m-sub"></small></div>
+          <div class="stat"><b id="inc-games-n">0</b><span>Tracked games</span><small id="inc-cx-state"></small></div>
         </div>
 
         <div class="box">
@@ -992,7 +974,7 @@
             <div class="box-head"><b>Track a game</b><span class="hint">Search Roblox by name, link or ID</span></div>
             <div class="inline">
               <label>Game name, Roblox link, Place ID or Universe ID<input name="q" id="inc-q" required placeholder="Push the Rock · 139574563597312"></label>
-              <button class="btn btn-red" type="submit">SEARCH ↗</button>
+              <button class="btn btn-red" type="submit">Search</button>
             </div>
             <p class="note" id="inc-search-note" role="status"></p>
             <div class="cards" id="inc-results"></div>
@@ -1024,7 +1006,7 @@
               <label class="span-2">Source link <span class="opt">(optional)</span><input name="source_url" type="url" placeholder="https://…"></label>
               <label class="span-2">Note <span class="opt">(optional)</span><input name="note" maxlength="500"></label>
             </div>
-            <div class="row-btns"><button class="btn btn-red" type="submit">SAVE ENTRY ↗</button></div>
+            <div class="row-btns"><button class="btn btn-red" type="submit">Save entry</button></div>
             <p class="note" id="inc-entry-note" role="status"></p>
           </form>
         </div>
@@ -1046,13 +1028,13 @@
 
       <!-- Activity -->
       <section class="view" id="view-activity" hidden aria-labelledby="h-act">
-        <header class="view-head"><div><span class="eyebrow">ACTIVITY</span><h1 id="h-act">Everything that happened.</h1></div></header>
+        <header class="view-head"><div><h1 id="h-act">Activity log</h1></div></header>
         <ul class="feed feed-full" id="feed-full"></ul>
       </section>
 
       <!-- Settings -->
       <section class="view" id="view-settings" hidden aria-labelledby="h-set">
-        <header class="view-head"><div><span class="eyebrow">SETTINGS</span><h1 id="h-set">Owner settings.</h1></div></header>
+        <header class="view-head"><div><h1 id="h-set">Settings</h1></div></header>
         <form class="box form" id="discord-sync-form" novalidate>
           <div class="box-head"><b>Discord Bot &amp; Server Role Sync</b><span class="bot-dot" id="settings-bot-dot">Bot offline</span></div>
           <p class="muted">Members who sign in with Discord (or link via <code>/link</code>) automatically get the matching dashboard role from your RUSHED Discord server. Paste Role IDs below for exact matching, or leave any blank to auto-match by role name (e.g. <code>Learning</code>, <code>Scout</code>).</p>
@@ -1069,12 +1051,12 @@
             <label class="check"><input type="checkbox" name="auto_approve" checked> Auto-approve members with a mapped Discord role</label>
             <label class="check"><input type="checkbox" name="auto_pause" checked> Pause access if they lose all mapped roles or leave the server</label>
           </div>
-          <div class="row-btns"><button class="btn btn-discord" type="submit">SAVE ROLE SYNC ↗</button></div>
+          <div class="row-btns"><button class="btn btn-discord" type="submit">Save role sync</button></div>
           <p class="note" id="discord-sync-note" role="status"></p>
         </form>
         <form class="box form" id="settings-form" novalidate>
           <div class="box-head"><b>Discord notifications</b><span class="hint" id="hook-state"></span></div>
-          <p class="muted">Paste a channel webhook (Discord → channel settings → Integrations → Webhooks → Copy URL). It's stored privately in the database. Nobody can read it back from the website.</p>
+          <p class="muted">Paste a channel webhook (in Discord: channel settings, Integrations, Webhooks, Copy URL). It's stored privately in the database. Nobody can read it back from the website.</p>
           <label>Webhook URL<input name="webhook" type="url" placeholder="Leave empty to keep the current one"></label>
           <div class="checks">
             <label class="check"><input type="checkbox" name="n_signup"> New sign-ups &amp; verifications</label>
@@ -1082,29 +1064,29 @@
             <label class="check"><input type="checkbox" name="n_review"> Reviews</label>
             <label class="check"><input type="checkbox" name="n_deal"> Closed deals</label>
           </div>
-          <div class="row-btns"><button class="btn btn-red" type="submit">SAVE ↗</button><button class="btn btn-ghost" type="button" id="hook-test">SEND TEST</button><button class="btn btn-ghost" type="button" id="hook-clear">REMOVE WEBHOOK</button></div>
+          <div class="row-btns"><button class="btn btn-red" type="submit">Save</button><button class="btn btn-ghost" type="button" id="hook-test">Send test</button><button class="btn btn-ghost" type="button" id="hook-clear">Remove webhook</button></div>
           <p class="note" id="settings-note" role="status"></p>
         </form>
         <div class="box form">
           <div class="box-head"><b>Import from the old dashboard</b></div>
           <p class="muted">Had games in the old browser-only dashboard? Open this page in the browser you used it in and they'll show up below, or load a backup file you exported from it.</p>
-          <div class="row-btns"><button class="btn btn-red" type="button" id="import-local" hidden>IMPORT GAMES FOUND IN THIS BROWSER</button>
-          <label class="file-btn btn btn-ghost">CHOOSE BACKUP FILE<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
+          <div class="row-btns"><button class="btn btn-red" type="button" id="import-local" hidden>Import games found in this browser</button>
+          <label class="file-btn btn btn-ghost">Choose backup file<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
           <p class="note" id="import-note" role="status"></p>
         </div>
       </section>
 
       <!-- Account -->
       <section class="view" id="view-account" hidden aria-labelledby="h-acc">
-        <header class="view-head"><div><span class="eyebrow">MY ACCOUNT</span><h1 id="h-acc">Your profile.</h1></div></header>
+        <header class="view-head"><div><h1 id="h-acc">Your account</h1></div></header>
         <div class="box" id="account-discord-box">
           <div class="box-head"><b>Discord account &amp; role sync</b><span class="bot-dot" id="acc-bot-dot">Checking bot…</span></div>
           <p class="muted small" id="acc-discord-status">Link your Discord account so your RUSHED server roles (Learning, Scout, Scout Lead, etc.) stay synced automatically.</p>
           <div id="acc-code-out" hidden></div>
           <div class="row-btns">
-            <button class="btn btn-discord btn-sm" type="button" id="acc-link-discord">LINK DISCORD ↗</button>
-            <button class="btn btn-ghost btn-sm" type="button" id="acc-bot-code">LINK WITH /link CODE</button>
-            <button class="btn btn-red btn-sm" type="button" id="acc-sync-now" hidden>SYNC ROLE NOW ↻</button>
+            <button class="btn btn-discord btn-sm" type="button" id="acc-link-discord">Link Discord</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="acc-bot-code">Link with /link code</button>
+            <button class="btn btn-red btn-sm" type="button" id="acc-sync-now" hidden>Sync role now</button>
           </div>
           <p class="note" id="acc-discord-note" role="status"></p>
         </div>
@@ -1114,7 +1096,7 @@
             <label>Display name<input name="username" required maxlength="40"></label>
             <label>Discord username<input name="discord" maxlength="40"></label>
             <label>Roblox username<input name="roblox" maxlength="40"></label>
-            <div class="row-btns"><button class="btn btn-red" type="submit">SAVE ↗</button></div>
+            <div class="row-btns"><button class="btn btn-red" type="submit">Save</button></div>
             <p class="note" id="profile-note" role="status"></p>
           </form>
           <form class="box form" id="password-form" novalidate>
@@ -1122,7 +1104,7 @@
             <input class="sr" name="email" type="email" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
             <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
             <label>Repeat it<input name="repeat" type="password" autocomplete="new-password" minlength="8" required></label>
-            <div class="row-btns"><button class="btn btn-red" type="submit">CHANGE PASSWORD ↗</button></div>
+            <div class="row-btns"><button class="btn btn-red" type="submit">Change password</button></div>
             <p class="note" id="password-note" role="status"></p>
           </form>
         </div>
@@ -1134,7 +1116,7 @@
   <dialog class="dlg" id="dlg" aria-labelledby="dlg-title">
     <div class="dlg-in">
       <header class="dlg-head"><div><span class="eyebrow" id="dlg-status"></span><h2 id="dlg-title"></h2><p class="muted" id="dlg-sub"></p></div>
-        <button class="icon-btn" type="button" id="dlg-close" aria-label="Close">✕</button></header>
+        <button class="icon-btn" type="button" id="dlg-close" aria-label="Close"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div id="dlg-body"></div>
     </div>
   </dialog>

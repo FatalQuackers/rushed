@@ -981,7 +981,7 @@
       const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
       const href = a.getAttribute('href') || '';
-      if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || href.includes('dashboard')) return;
+      if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
       try {
         const dest = new URL(a.href, location.href);
         if (dest.origin !== location.origin || (dest.pathname === location.pathname && dest.search === location.search)) return;
