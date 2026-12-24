@@ -1318,6 +1318,26 @@ select v.group_id, v.name, v.url, v.owner, v.created_at, null
   ) as v(group_id, name, url, owner, created_at)
  where not exists (select 1 from public.site_groups);
 
+-- Trusted partners shown on the public home page (logo + name).
+create table if not exists public.site_partners (
+  id          bigint generated always as identity primary key,
+  name        text not null check (char_length(name) between 1 and 60),
+  logo        text not null check (logo like 'data:image/png;base64,%' and char_length(logo) <= 300000),
+  url         text check (url is null or url like 'https://%'),
+  added_by    uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+alter table public.site_partners enable row level security;
+drop policy if exists "anyone reads site partners" on public.site_partners;
+drop policy if exists "founders manage site partners" on public.site_partners;
+create policy "anyone reads site partners" on public.site_partners
+  for select to anon, authenticated using (true);
+create policy "founders manage site partners" on public.site_partners
+  for all to authenticated using (public.is_founder()) with check (public.is_founder());
+revoke all on public.site_partners from anon, authenticated;
+grant select on public.site_partners to anon, authenticated;
+grant insert, update, delete on public.site_partners to authenticated;
+
 do $$
 declare tbl text;
 begin

@@ -1657,7 +1657,7 @@
 
     const buildQuizHelper = (openByDefault = false) => {
       const cIn = el('input', { type: 'number', min: 0, value: '600', placeholder: 'CCU' });
-      const vIn = el('input', { type: 'number', min: 1, value: '200000', placeholder: 'Visits' });
+      const vIn = el('input', { type: 'number', min: 1, value: '300000', placeholder: 'Visits' });
       const effOut = el('p', { class: 'live-eff' });
       const rIn = el('input', { type: 'number', min: 0, value: '1000000', placeholder: 'Gross Robux' });
       const devOut = el('p', { class: 'hint' });
@@ -2818,7 +2818,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
     }
 
     function setWmTab(tab) {
-      wmActiveTab = tab === 'groups' ? 'groups' : 'games';
+      wmActiveTab = tab === 'groups' || tab === 'partners' ? tab : 'games';
       $$('#wm-tabs button[data-wm-tab]').forEach(btn => {
         const on = btn.dataset.wmTab === wmActiveTab;
         btn.setAttribute('aria-pressed', String(on));
@@ -3068,6 +3068,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
     function bindWebsiteManager() {
       if (wmBound) return;
       wmBound = true;
+      bindSitePartners();
 
       // Sub-tab switching
       $$('#wm-tabs button[data-wm-tab]').forEach(btn => {
@@ -3451,9 +3452,87 @@ grant insert, update, delete on public.site_games to authenticated;`;
       paintSiteGames();
     }
 
+    let sitePartners = [];
+
+    async function loadSitePartners() {
+      const r = await sb.from('site_partners').select('*').order('created_at', { ascending: true });
+      sitePartners = r.error ? [] : (r.data || []);
+      paintSitePartners(r.error ? r.error.message : null);
+    }
+
+    function paintSitePartners(error) {
+      const list = $('#sp-list'), empty = $('#sp-empty');
+      if (!list) return;
+      const cnt = $('#wm-tab-cnt-partners');
+      if (cnt) cnt.textContent = sitePartners.length;
+      if (error) {
+        list.replaceChildren(el('p', { class: 'note err' }, `The site_partners table isn't set up in Supabase yet (${error}). Run supabase/setup.sql in Supabase → SQL Editor.`));
+        if (empty) empty.hidden = true;
+        return;
+      }
+      list.replaceChildren(...sitePartners.map(p => el('article', { class: 'wm-card' },
+        el('div', { class: 'wm-group-head' },
+          el('img', { class: 'wm-group-icon', src: p.logo, alt: `${p.name} logo`, style: 'object-fit:contain;background:#1b1b1f' }),
+          el('div', { class: 'wm-group-info' }, el('h3', {}, p.name), el('span', { class: 'hint' }, p.url || 'No link'))),
+        el('div', { class: 'row-btns' },
+          el('button', {
+            type: 'button',
+            class: 'btn btn-danger btn-sm',
+            onclick: async ev => {
+              if (!confirm(`Remove "${p.name}" from the website?`)) return;
+              await busy(ev.currentTarget, async () => {
+                const { error: delError } = await sb.from('site_partners').delete().eq('id', p.id);
+                if (delError) return toast(friendly(delError), true);
+                toast(`Removed "${p.name}".`);
+                await loadSitePartners();
+              });
+            }
+          }, 'Remove from site')))));
+      if (empty) empty.hidden = sitePartners.length > 0;
+    }
+
+    // Shrink the picked image to a small PNG so it can be stored with the partner.
+    async function partnerLogoData(file) {
+      const img = await createImageBitmap(file);
+      const scale = Math.min(1, 320 / img.width, 160 / img.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png');
+    }
+
+    function bindSitePartners() {
+      const form = $('#sp-form'), note = $('#sp-note');
+      if (!form) return;
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        if (!isFounder()) return;
+        const name = form.elements.namedItem('name').value.trim();
+        const url = form.elements.namedItem('url').value.trim();
+        const file = form.elements.namedItem('logo').files[0];
+        if (!name || !file) return say(note, 'Add a studio name and pick a logo.', true);
+        if (url && !url.startsWith('https://')) return say(note, 'The link must start with https://', true);
+        busy($('#sp-submit-btn'), async () => {
+          try {
+            const logo = await partnerLogoData(file);
+            if (logo.length > 300000) return say(note, 'That logo is too detailed. Try a simpler image.', true);
+            const { error } = await sb.from('site_partners').insert({ name, logo, url: url || null });
+            if (error) return say(note, friendly(error), true);
+            form.reset();
+            say(note, `Added "${name}". It shows on the website after the next rebuild (about 10 minutes).`);
+            await loadSitePartners();
+          } catch {
+            say(note, 'Could not read that image. Try a PNG or JPG.', true);
+          }
+        });
+      });
+    }
+
     async function renderSiteGroups() {
       if (!isFounder()) return;
       bindWebsiteManager();
+      await loadSitePartners();
       await loadSiteGroups();
       paintSiteGroups();
       paintSiteGames();

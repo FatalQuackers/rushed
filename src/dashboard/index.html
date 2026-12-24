@@ -830,6 +830,7 @@
           <div class="chips" id="wm-tabs" role="tablist" aria-label="Website Manager sections">
             <button type="button" role="tab" data-wm-tab="games" aria-pressed="true" aria-selected="true">Games on Website <span class="wm-tab-cnt" id="wm-tab-cnt-games">0</span></button>
             <button type="button" role="tab" data-wm-tab="groups" aria-pressed="false" aria-selected="false">Groups on Website <span class="wm-tab-cnt" id="wm-tab-cnt-groups">0</span></button>
+            <button type="button" role="tab" data-wm-tab="partners" aria-pressed="false" aria-selected="false">Partners on Website <span class="wm-tab-cnt" id="wm-tab-cnt-partners">0</span></button>
           </div>
           <span class="hint" id="wm-sync-hint">Synced with Supabase &amp; Roblox</span>
         </div>
@@ -931,6 +932,36 @@
             <p class="note" id="sgr-logos-note" role="status" hidden></p>
             <div class="wm-grid" id="sgr-list"></div>
             <p class="empty" id="sgr-empty" hidden>No groups on the website yet. Paste a Roblox group link above to add one.</p>
+          </div>
+        </div>
+
+        <!-- Sub-tab 3: Trusted partners -->
+        <div class="wm-panel" id="wm-panel-partners" data-wm-panel="partners" hidden>
+          <form class="box form" id="sp-form" novalidate>
+            <div class="box-head">
+              <b>Add a Trusted Partner</b>
+              <span class="hint">Only add studios that agreed to be listed</span>
+            </div>
+            <div class="form-grid">
+              <label>Studio name
+                <input name="name" id="sp-name" maxlength="60" required placeholder="Studio name">
+              </label>
+              <label>Link <span class="opt">(optional)</span>
+                <input name="url" id="sp-url" type="url" placeholder="https://…">
+              </label>
+              <label>Logo <span class="opt">(PNG, JPG or WebP)</span>
+                <input name="logo" id="sp-logo" type="file" accept="image/png,image/jpeg,image/webp" required>
+              </label>
+            </div>
+            <div class="row-btns">
+              <button type="submit" class="btn btn-red" id="sp-submit-btn">Add partner to site</button>
+            </div>
+            <p class="note" id="sp-note" role="status"></p>
+          </form>
+          <div class="box">
+            <div class="box-head"><b>Partners on the Website</b></div>
+            <div class="wm-grid" id="sp-list"></div>
+            <p class="empty" id="sp-empty" hidden>No partners yet.</p>
           </div>
         </div>
       </section>

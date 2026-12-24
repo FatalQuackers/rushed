@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '65'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '66'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -569,6 +569,38 @@ console.log(
   `${branchesData.reduce((s, b) => s + b.games.length, 0)} group games, ${extraGames.length} extra games, ${hiddenIds.size} hidden.`
 );
 
+// Trusted partners, managed in the dashboard. The section is left out while there are none.
+async function loadPartners() {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return [];
+  try {
+    const rows = await fetchJson(
+      `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/site_partners?select=name,logo,url&order=created_at.asc`,
+      { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+    );
+    return Array.isArray(rows) ? rows.filter(r => r.name && /^data:image\/png;base64,/.test(r.logo || '')) : [];
+  } catch (err) {
+    console.warn('[build] Could not load site_partners:', err.message);
+    return [];
+  }
+}
+
+function renderPartnersHtml(partners) {
+  if (!partners.length) return '';
+  return `<section class="rsec wrap" aria-labelledby="partners-title">
+  <h2 id="partners-title" class="partners-title">Trusted partners</h2>
+  <ul class="partners">
+${partners.map(p => {
+    const inner = `<img src="${esc(p.logo)}" alt="" loading="lazy"><span>${esc(p.name)}</span>`;
+    return /^https:\/\//.test(p.url || '')
+      ? `    <li><a class="partner" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${inner}</a></li>`
+      : `    <li><div class="partner">${inner}</div></li>`;
+  }).join('\n')}
+  </ul>
+</section>`;
+}
+
+const partnersData = await loadPartners();
+
 const partial = name => readFileSync(join(partialsDir, `${name}.html`), 'utf8');
 const parts = {
   head: partial('head'),
@@ -580,6 +612,7 @@ const parts = {
   hero_branches: renderHeroBranchesHtml(branchesData),
   branch_games: renderAllGamesHtml(branchesData),
   studio_stats: renderStudioStatsHtml(branchesData),
+  partners: renderPartnersHtml(partnersData),
 };
 
 const attrs = text => Object.fromEntries([...text.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
@@ -604,7 +637,7 @@ function renderPage(html, depth, rel = 'index.html') {
   const pagePath = rel.split(sep).slice(0, -1).join('/');
   const base = { root: rootPath, v: VERSION, url: SITE_URL + (pagePath ? pagePath + '/' : ''),
     peak: sharePeak, visits: shareVisits, shareimg: `${SITE_URL}banner-share.jpg?v=${sharePeak}-${shareVisits}` };
-  let out = html.replace(/<!--\s*@(header|head|footer|backdrop|team|branches|hero_branches|branch_games|studio_stats)\b([^>]*?)-->/g, (m, name, rest) => {
+  let out = html.replace(/<!--\s*@(header|head|footer|backdrop|team|branches|hero_branches|branch_games|studio_stats|partners)\b([^>]*?)-->/g, (m, name, rest) => {
     const a = attrs(rest);
     let piece = fill(parts[name], { ...base, ...a });
     if (name === 'header' && a.page) {
