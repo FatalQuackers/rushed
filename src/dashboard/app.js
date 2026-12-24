@@ -569,7 +569,7 @@
         const traffic = TRAFFIC_META[trafficKey] || TRAFFIC_META.organic;
         const adSpend = Math.max(0, Number($('#dv-ads').value) || 0);
         const ask = Math.max(0, Number($('#dv-ask').value) || 0);
-        const feePct = Math.max(0, Math.min(50, Number($('#dv-fee').value) || 0));
+        const feePct = Math.max(1, Math.min(5, Number($('#dv-fee').value) || 1));
 
         const netProfit = Math.max(0, monthlyDevEx - adSpend);
         const adRatio = monthlyDevEx > 0 ? Math.round((adSpend / monthlyDevEx) * 100) : 0;
@@ -694,7 +694,7 @@
         $('#dv-traffic').value = 'organic';
         $('#dv-ads').value = '150';
         $('#dv-ask').value = '6500';
-        $('#dv-fee').value = '10';
+        $('#dv-fee').value = '3';
         $('#dv-cut').value = '30';
         calcDiscovery();
       });
@@ -819,7 +819,7 @@
         hook: $('#sc-hook').value.trim() || 'the core loop and retention',
         appFee: $('#sc-app-fee').value.trim() || '[1–5%]',
         appDeal: $('#sc-app-deal').value.trim() || '[$5,000]',
-        appPayout: $('#sc-app-payout').value.trim() || '$[500]',
+        appPayout: $('#sc-app-payout').value.trim() || '[$50–$250]',
         appCcu: $('#sc-app-ccu').value.trim() || '[e.g., 50 – 1,500+ concurrent players]',
         appGenres: $('#sc-app-genres').value.trim() || '[Genre 1, e.g., Simulators / Tycoons / RNG / Horror]',
         appRev: $('#sc-app-rev').value.trim() || '[e.g., Games making $500+/mo OR high-retention games that just need better monetization/ads]',
