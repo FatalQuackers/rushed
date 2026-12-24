@@ -817,7 +817,7 @@
         dev: $('#sc-dev').value.trim() || '[Developer]',
         game: $('#sc-game').value.trim() || '[Game Name]',
         hook: $('#sc-hook').value.trim() || 'the core loop and retention',
-        appFee: $('#sc-app-fee').value.trim() || '[10%]',
+        appFee: $('#sc-app-fee').value.trim() || '[1–5%]',
         appDeal: $('#sc-app-deal').value.trim() || '[$5,000]',
         appPayout: $('#sc-app-payout').value.trim() || '$[500]',
         appCcu: $('#sc-app-ccu').value.trim() || '[e.g., 50 – 1,500+ concurrent players]',
@@ -1291,16 +1291,17 @@
 
     /* ---------- Scout academy: read, 5 questions, 3 games ---------- */
     // What a scout earns, as % of the price RUSHED pays. Change it here and every mention updates.
-    const SCOUT_CUT = 10;
-    $$('[data-cut]').forEach(x => { x.textContent = `${SCOUT_CUT}%`; });
-    $('#earn-eg').replaceChildren(...[500, 2000, 10000].map(n => el('div', {}, el('dt', {}, `$${n.toLocaleString()} game`), el('dd', {}, `$${(n * SCOUT_CUT / 100).toLocaleString()} for you`))));
+    const SCOUT_CUT = [1, 5]; // lowest and highest
+    const SCOUT_RANGE = `${SCOUT_CUT[0]}–${SCOUT_CUT[1]}%`;
+    $$('[data-cut]').forEach(x => { x.textContent = SCOUT_RANGE; });
+    $('#earn-eg').replaceChildren(...[500, 2000, 10000].map(n => el('div', {}, el('dt', {}, `$${n.toLocaleString()} game`), el('dd', {}, `${SCOUT_CUT.map(c => `$${(n * c / 100).toLocaleString()}`).join('–')} for you`))));
 
     const DRILL_ID = 'drill-case-studies';
     const REQUIRED_TRIALS = 3;
     // The old lessons. Passing the quick check ticks them all, so the Discord bot still counts people as trained.
     const LESSON_IDS = ['eff-factor', 'takeover-signals', 'valuation-monetization', 'dev-osint', 'outreach-protocol', 'opsec-standards'];
     const QUIZ = [
-      { q: 'You find a game and RUSHED buys it. What do you get?', opts: ['Nothing, it\'s practice', `${SCOUT_CUT}% of the price`, 'A free gamepass'], ans: 1, why: `You get ${SCOUT_CUT}% of the price, every time.` },
+      { q: 'You find a game and RUSHED buys it. What do you get?', opts: ['Nothing, it\'s practice', `${SCOUT_RANGE} of the price`, 'A free gamepass'], ans: 1, why: `You get ${SCOUT_RANGE} of the price, every time.` },
       { q: 'Which game is the better find?', opts: ['400 players, 30 million visits', '400 players, 100 thousand visits'], ans: 1, why: 'Same players with far fewer visits means people keep coming back.' },
       { q: 'A game has great numbers but uses One Piece characters. What do you do?', opts: ['Skip it', 'Send it in'], ans: 0, why: 'It can be taken down for copyright, so we never buy those.' },
       { q: 'Which owner is more likely to sell?', opts: ['One who updated yesterday', 'One who hasn\'t updated in 2 months'], ans: 1, why: 'A quiet owner has often moved on.' },
