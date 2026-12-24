@@ -460,10 +460,26 @@
       if (!allowed(v)) v = 'overview';
       $$('.view').forEach(n => { n.hidden = n.id !== `view-${v}`; });
       $$('[data-view]').forEach(a => { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-      const cur = $('.side-nav [aria-current]'); if (cur && innerWidth <= 860) $('.side').scrollLeft = cur.offsetLeft - 70;
       $('#main').scrollTo?.(0, 0); window.scrollTo(0, 0);
     }
-    window.addEventListener('hashchange', go);
+    window.addEventListener('hashchange', () => { setMenu(false); go(); });
+
+    /* ---------- phone menu (works like the one on the public site) ---------- */
+    const side = $('#side'), menuBtn = $('#menu-btn'), tools = $('#side-tools'), small = matchMedia('(max-width: 860px)');
+    const toolsHome = tools.parentNode;
+    function setMenu(open) {
+      open = open && small.matches;
+      side.classList.toggle('open', open);
+      side.toggleAttribute('inert', small.matches && !open);
+      menuBtn.setAttribute('aria-expanded', String(open));
+      menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+      document.documentElement.classList.toggle('menu-open', open);
+    }
+    const layout = () => { if (small.matches) side.append(tools); else toolsHome.prepend(tools); setMenu(false); };
+    small.addEventListener('change', layout); layout();
+    menuBtn.addEventListener('click', () => setMenu(!side.classList.contains('open')));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && side.classList.contains('open')) { setMenu(false); menuBtn.focus(); } });
+    side.addEventListener('click', e => { if (e.target.closest('a')) setMenu(false); });
 
     /* ---------- render ---------- */
     function renderAll() {
@@ -1100,6 +1116,20 @@
       const grow = gems.map(g => [g, growth(g)]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]).slice(0, 6);
       $('#ov-growth').replaceChildren(...grow.map(([g, v]) => el('li', {}, gamePic(g), el('div', { class: 'who' }, openBtn(g), el('small', {}, fmt(g.ccu) + ' playing')), el('span', { class: 'num' }, growthEl(v)))));
       $('#ov-growth-empty').hidden = grow.length > 0;
+      $('#ov-targets').hidden = !gems.length && !watch.size;
+      const known = new Set(games.map(g => Number(g.universe_id)).filter(Boolean)), knownPlace = new Set(games.map(g => placeId(g.link)).filter(Boolean));
+      const finds = rbx.filter(r => !r.dismissed_at && r.playing >= 30 && !known.has(Number(r.universe_id)) && !knownPlace.has(String(r.place_id)))
+        .map(r => ({ r, t: takeover(r) })).sort((a, b) => b.t.score - a.t.score).slice(0, 4);
+      $('#ov-finds-wrap').hidden = !finds.length;
+      $('#ov-finds').replaceChildren(...finds.map(({ r, t }) => {
+        const pic = [r.thumb_url, r.icon_url].find(u => /^https:\/\//.test(u || '')), href = `https://www.roblox.com/games/${r.place_id}`;
+        return el('article', { class: 'find' },
+          el('a', { class: 'find-pic', href, target: '_blank', rel: 'noopener noreferrer', tabindex: '-1', 'aria-hidden': 'true' }, pic ? el('img', { src: pic, alt: '', loading: 'lazy' }) : ''),
+          el('div', { class: 'find-body' },
+            el('h3', {}, el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, r.name || 'Untitled')),
+            el('p', {}, el('span', {}, el('b', {}, fmt(r.playing)), ' playing'), el('span', {}, el('b', {}, fmt(r.visits)), ' visits')),
+            el('p', { class: 'find-score' }, 'Takeover score', el('b', {}, t.score))));
+      }));
       const watched = games.filter(g => watch.has(g.id));
       $('#ov-watch').replaceChildren(...watched.map(g => el('li', {}, gamePic(g), openBtn(g), pill(g.status, STATUS[g.status]), starBtn(g))));
       $('#ov-watch-empty').hidden = watched.length > 0;

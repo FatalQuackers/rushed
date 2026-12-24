@@ -218,8 +218,9 @@ declare
   uname text;
 begin
   select not exists (select 1 from profiles) into first;
-  is_discord := coalesce(new.raw_app_meta_data->>'provider', '') = 'discord'
-             or coalesce(new.raw_user_meta_data->>'iss', '') ilike '%discord%';
+  -- Only trust app_meta_data, which Supabase sets itself. user_meta_data is sent by the visitor,
+  -- so it must never decide which Discord account someone owns.
+  is_discord := coalesce(new.raw_app_meta_data->>'provider', '') = 'discord';
   if is_discord then
     d_id := coalesce(nullif(trim(new.raw_user_meta_data->>'provider_id'), ''), nullif(trim(new.raw_user_meta_data->>'sub'), ''));
     d_user := left(coalesce(
