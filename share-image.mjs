@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Last known totals (24 Dec 2026), used only if the live site's saved record can't be read.
-const FALLBACK = { peak: 78424, visits: 174_000_000 };
+const FALLBACK = { peak: 103_000, visits: 174_000_000 };
+
+// Highest combined CCU so far, given by the owner (24 Dec 2026). The site only shows a higher number once it's beaten.
+const RECORD_PEAK = 103_000;
 
 async function loadPrevious(siteUrl) {
   for (let i = 0; i < 3; i++) {
@@ -26,7 +29,7 @@ async function loadPrevious(siteUrl) {
 export async function getShareStats({ siteUrl, playing, visits, complete }) {
   const prev = await loadPrevious(siteUrl);
   return {
-    peak: Math.max(prev.peak, playing),
+    peak: Math.max(RECORD_PEAK, prev.peak, playing),
     visits: complete && visits > 0 ? visits : Math.max(prev.visits, visits),
   };
 }
