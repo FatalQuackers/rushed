@@ -147,7 +147,7 @@
         <div class="banner" id="learning-banner" hidden>
           <div>
             <b>Learning Mode (View-Only + Courses &amp; Trials)</b>
-            <p>You can explore Target Games and Auto-Finder in view-only mode. Complete your Scout Academy courses, drill, and 3 trial dossiers to earn the Scout role in Discord!</p>
+            <p>Finish the Scout academy to become a Scout. You earn <span data-cut></span> of every game you get us.</p>
           </div>
           <a class="btn btn-discord btn-sm" href="#training">Start academy</a>
         </div>
@@ -417,112 +417,99 @@
         </div>
       </section>
 
-      <!-- Scout Academy · Training, Drills & Trials -->
+      <!-- Scout academy -->
       <section class="view" id="view-training" hidden aria-labelledby="h-train">
         <header class="view-head">
           <div>
             <h1 id="h-train">Scout academy</h1>
-            <p class="muted">Complete the curriculum, pass the practical case-study drill, and get 3 vetted trial dossiers approved by Staff to qualify for the official Scout role.</p>
+            <p class="muted">Learn what to look for, answer 5 questions, find 3 games. Then you're a Scout.</p>
           </div>
-          <span class="pill learning" id="train-summary-pill">0% Certified</span>
+          <div class="chips" id="train-tabs" role="group" aria-label="Academy view" data-staff>
+            <button type="button" data-train-tab="staff" aria-pressed="true">Check trainees</button>
+            <button type="button" data-train-tab="learn" aria-pressed="false">See the academy</button>
+          </div>
         </header>
 
-        <div class="train-bar">
-          <div class="chips" id="train-tabs" role="tablist" aria-label="Scout Academy sections">
-            <button type="button" data-train-tab="roadmap" aria-pressed="true">1 · Roadmap</button>
-            <button type="button" data-train-tab="courses" aria-pressed="false">2 · Courses (6)</button>
-            <button type="button" data-train-tab="drill" aria-pressed="false">3 · Case-Study Drill</button>
-            <button type="button" data-train-tab="trials" aria-pressed="false">4 · Scouting Trials</button>
-            <button type="button" data-train-tab="staff" aria-pressed="false" data-staff>Staff Grading</button>
-          </div>
-          <div class="row-btns">
-            <button type="button" class="btn btn-ghost btn-sm" id="train-prev-tab" title="Previous section">Back</button>
-            <button type="button" class="btn btn-red btn-sm" id="train-next-tab" title="Next section">Next</button>
-          </div>
-        </div>
-
-        <!-- Tab 1: Certification Roadmap -->
-        <div class="train-panel" id="train-panel-roadmap">
-          <div class="box">
-            <div class="box-head"><b>Scout Certification Progress</b><span class="hint" id="train-prog-text">Complete all 3 gates to qualify for the Scout role in Discord</span></div>
-            <div class="prog-bar"><i id="train-prog-bar" style="--w:0%"></i></div>
-          </div>
-          <div class="gates" id="train-gates"></div>
-          <div class="box">
-            <div class="box-head"><b>How graduation works</b><span class="hint">Zero shortcuts — we take acquisitions seriously</span></div>
-            <ol class="steps">
-              <li><b>Pass all 6 Core Curriculum exams (100% score).</b> Covers Efficiency Factor math, takeover signals, red-flag detection, valuation intuition, developer OSINT, and outreach etiquette.</li>
-              <li><b>Pass the Practical Case-Study Drill (4/4).</b> Evaluate realistic Roblox acquisition scenarios and decide whether RUSHED should scout or pass.</li>
-              <li><b>Pass 3 Live Trial Dossiers.</b> Submit 3 real, high-potential Roblox games with a written acquisition thesis, dev socials check, and risk breakdown. Staff review every dossier.</li>
-              <li><b>Get promoted to Scout in Discord.</b> Once all 3 gates show green, Staff assign your <code>Scout</code> role in the RUSHED Discord server and your full dashboard access unlocks automatically.</li>
-            </ol>
-          </div>
-        </div>
-
-        <!-- Tab 2: Core Curriculum -->
-        <div class="train-panel" id="train-panel-courses" hidden>
-          <div id="course-reader" hidden></div>
-          <div class="course-grid" id="course-list"></div>
-        </div>
-
-        <!-- Tab 3: Practical Case-Study Drill -->
-        <div class="train-panel" id="train-panel-drill" hidden>
-          <div class="box">
-            <div class="box-head"><b>Practical Drill · "Scout or Pass?"</b><span class="pill learning" id="drill-status-pill">Not passed yet</span></div>
-            <p class="muted">Evaluate each real-world style Roblox game below as if you were presenting it to RUSHED Management. Decide whether to <b>Scout</b> (submit for acquisition review) or <b>Pass</b> (reject due to weak economics or red flags). You need <b>4/4</b> to clear this gate.</p>
-          </div>
-          <form id="drill-form" class="drill-wrap" novalidate></form>
-          <p class="note" id="drill-note" role="status"></p>
-        </div>
-
-        <!-- Tab 4: Live Scouting Trials -->
-        <div class="train-panel" id="train-panel-trials" hidden>
-          <div class="grid-2">
-            <form class="box form" id="trial-form" novalidate>
-              <div class="box-head"><b>Submit a Trial Dossier</b><span class="hint">Need 3 passed trials · Graded by Staff</span></div>
-              <p class="muted small">Submit a real Roblox game you would recommend RUSHED acquire. Use <code>/game</code> and <code>/socials</code> in Discord (or browse <b>Auto-Finder</b>) to gather accurate data. Trials stay in the Academy and never pollute the live board.</p>
-              <label>Roblox game link or Place ID<input name="link" required placeholder="https://www.roblox.com/games/…"><span class="note" id="trial-lookup-note" role="status"></span></label>
-              <div class="form-grid">
-                <label>Game name<input name="name" required maxlength="120"></label>
-                <label>Genre<select name="genre" class="genre-select" required></select></label>
-                <label>Current CCU<input name="ccu" type="number" min="0" required></label>
-                <label>Total visits<input name="visits" type="number" min="0" required></label>
-              </div>
-              <p class="live-eff" id="trial-eff" aria-live="polite">Efficiency factor: —</p>
-              <label>Acquisition thesis (why this game?)<textarea name="thesis" rows="3" minlength="20" maxlength="900" required placeholder="Break down Efficiency Factor, like ratio, update gap, retention/core loop, and how RUSHED could grow it."></textarea></label>
-              <label>Developer &amp; socials found<input name="socials" required maxlength="300" placeholder="e.g. Solo dev @username · discord.gg/… · X @handle (or 'None found yet — checked profile & group')"></label>
-              <label>Risks &amp; red flags checked<textarea name="risks" rows="2" minlength="10" maxlength="600" required placeholder="Note any copyright/IP risk, botted-traffic check, monetization gaps, or competition."></textarea></label>
-              <div class="row-btns"><button class="btn btn-discord" type="submit">Submit trial dossier</button></div>
-              <p class="note" id="trial-note" role="status"></p>
-            </form>
-            <div class="box">
-              <div class="box-head"><b>Your trial dossiers</b><span class="hint" id="my-trials-count"></span></div>
-              <div class="cards" id="my-trials"></div>
-              <p class="empty" id="my-trials-empty">No trial dossiers submitted yet. Pick a strong candidate from Auto-Finder or Roblox and submit your first dossier on the left.</p>
+        <div class="train-panel" id="train-panel-learn" hidden>
+          <section class="panel earn">
+            <div class="earn-main">
+              <h2>You earn <span data-cut></span> of every game you get us</h2>
+              <p>Find a game, and if RUSHED buys it, <span data-cut></span> of the price is yours. Every game, every time.</p>
             </div>
-          </div>
+            <dl class="earn-eg" id="earn-eg"></dl>
+          </section>
+
+          <section class="panel" aria-labelledby="ac-1">
+            <header class="panel-head"><b id="ac-1">1. What to look for</b><span>2 minute read</span></header>
+            <dl class="look">
+              <div><dt>Players</dt><dd>Between 50 and 5,000 people playing right now.</dd></div>
+              <div><dt>Efficiency</dt><dd>2 or higher. It's players ÷ visits × 1,000, and the dashboard works it out for you. High means people keep coming back.</dd></div>
+              <div><dt>Likes</dt><dd>85% or higher.</dd></div>
+              <div><dt>Owner</dt><dd>Hasn't updated in a month or more. They're more likely to sell.</dd></div>
+              <div><dt>Skip it if</dt><dd>It copies an anime, film or brand, the players look like bots, or it only blew up today.</dd></div>
+              <div><dt>Never</dt><dd>Offer a price or promise a deal. Get the owner talking, then pass them to a Founder.</dd></div>
+            </dl>
+            <footer class="panel-foot"><span>Not sure where to start?</span><a class="link" href="#suggestions">Open the auto-finder</a></footer>
+          </section>
+
+          <section class="panel" aria-labelledby="ac-2">
+            <header class="panel-head"><b id="ac-2">2. Quick check</b><span id="quiz-state"></span></header>
+            <form id="quiz-form" class="quick" novalidate>
+              <div id="quiz-list"></div>
+              <div class="row-btns"><button class="btn btn-red" type="submit">Check my answers</button></div>
+              <p class="note" id="quiz-note" role="status"></p>
+            </form>
+          </section>
+
+          <section class="panel" id="ac-games" aria-labelledby="ac-3">
+            <header class="panel-head"><b id="ac-3">3. Find 3 games</b><span id="my-trials-count"></span></header>
+            <div class="find-step">
+              <form class="form" id="trial-form" novalidate>
+                <label>Roblox game link<input name="link" required placeholder="https://www.roblox.com/games/…"><span class="note" id="trial-lookup-note" role="status"></span></label>
+                <details class="more" id="trial-more">
+                  <summary>Game details (filled in for you)</summary>
+                  <div class="form-grid">
+                    <label>Game name<input name="name" required maxlength="120"></label>
+                    <label>Genre<select name="genre" class="genre-select" required></select></label>
+                    <label>Players now<input name="ccu" type="number" min="0" required></label>
+                    <label>Total visits<input name="visits" type="number" min="0" required></label>
+                  </div>
+                </details>
+                <p class="live-eff" id="trial-eff" aria-live="polite"></p>
+                <label>Why is it a good pick?<textarea name="thesis" rows="3" maxlength="900" required placeholder="One or two sentences is fine."></textarea></label>
+                <label>Owner's Discord or X <span class="opt">(if you found it)</span><input name="socials" maxlength="300"></label>
+                <div class="row-btns"><button class="btn btn-red" type="submit">Send to staff</button></div>
+                <p class="note" id="trial-note" role="status"></p>
+              </form>
+              <div>
+                <ul class="picks" id="my-trials"></ul>
+                <p class="empty" id="my-trials-empty">Your games show up here. Staff check each one and tell you if it's a good pick.</p>
+              </div>
+            </div>
+          </section>
+          <p class="done-note" id="train-done" hidden></p>
         </div>
 
-        <!-- Tab 5: Staff Grading & Trainee Roster -->
-        <div class="train-panel" id="train-panel-staff" data-staff hidden>
+        <!-- Staff: check trainees -->
+        <div class="train-panel" id="train-panel-staff" hidden>
           <div class="box">
-            <div class="box-head"><b>Trainee Certification Roster</b><span class="hint">Once a trainee is ready for Scout, assign their Scout role in Discord</span></div>
+            <div class="box-head"><b>Trainees</b><span class="hint">When someone is ready, give them the Scout role in Discord</span></div>
             <div class="table roster-table" role="table" aria-label="Trainees">
-              <div class="tr th" role="row"><span role="columnheader">Trainee</span><span role="columnheader">Discord</span><span role="columnheader">Courses</span><span role="columnheader">Drill</span><span role="columnheader">Trials</span><span role="columnheader">Readiness</span></div>
+              <div class="tr th" role="row"><span role="columnheader">Trainee</span><span role="columnheader">Discord</span><span role="columnheader">Quick check</span><span role="columnheader">Games passed</span><span role="columnheader">Status</span></div>
               <div id="staff-trainees" role="rowgroup"></div>
             </div>
             <p class="empty" id="staff-trainees-empty" hidden>No active Learning members right now.</p>
           </div>
           <div class="box">
-            <div class="box-head"><b>Trial Dossier Review Queue</b><span class="hint">Grade dossiers or promote standout finds to the live Review Queue</span></div>
+            <div class="box-head"><b>Practice games to check</b><span class="hint">Pass it, send it back, or add it to the review queue</span></div>
             <div class="chips" id="staff-trial-chips" role="group" aria-label="Filter trials">
               <button type="button" data-tf="pending" aria-pressed="true">Waiting</button>
               <button type="button" data-tf="passed" aria-pressed="false">Passed</button>
-              <button type="button" data-tf="needs_work" aria-pressed="false">Revision Needed</button>
+              <button type="button" data-tf="needs_work" aria-pressed="false">Sent back</button>
               <button type="button" data-tf="all" aria-pressed="false">All</button>
             </div>
             <div class="cards" id="staff-trials"></div>
-            <p class="empty" id="staff-trials-empty">No trial dossiers match this filter.</p>
+            <p class="empty" id="staff-trials-empty">No practice games here.</p>
           </div>
         </div>
       </section>

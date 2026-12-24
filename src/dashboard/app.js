@@ -126,7 +126,7 @@
     const isIncomeViewer = () => !!me && [...OWNER, 'management'].includes(me.role);
     const CONTACT = { none: 'Not contacted', contacted: 'Contacted', talking: 'In talks', deal: 'Deal closed', declined: 'Declined' };
     const STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Passed' };
-    const TRIAL_STATUS = { pending: 'Waiting for review', passed: 'Passed', needs_work: 'Needs work' };
+    const TRIAL_STATUS = { pending: 'Waiting for review', passed: 'Passed', needs_work: 'Sent back' };
     const GENRES = ['Simulator', 'Tycoon', 'Obby', 'Fighting', 'Shooter', 'Horror', 'RPG', 'Roleplay', 'Tower Defense', 'Survival', 'Racing', 'Sports', 'Puzzle', 'Party', 'Incremental', 'Strategy', 'Adventure', 'Other'];
 
     const authView = $('#auth-view'), appView = $('#app-view');
@@ -502,9 +502,7 @@
       const waiting = team.filter(t => t.status === 'pending').length;
       $('#badge-team').textContent = waiting; $('#badge-team').hidden = !(isOwner() && waiting);
       const pendingTrials = trials.filter(t => t.status === 'pending').length;
-      const myDoneCourses = COURSES.filter(c => trainingProg.some(p => p.user_id === me.id && p.module_id === c.id && p.completed)).length;
-      const myDrillDone = trainingProg.some(p => p.user_id === me.id && p.module_id === DRILL_ID && p.completed);
-      const trainBadge = isStaff() ? pendingTrials : isLearning() ? Math.max(0, (COURSES.length - myDoneCourses) + (myDrillDone ? 0 : 1)) : 0;
+      const trainBadge = isStaff() ? pendingTrials : 0;
       $('#badge-training').textContent = trainBadge; $('#badge-training').hidden = !trainBadge;
       const openTicketsCount = dTickets.filter(t => t.status === 'open').length + dFormSubs.filter(s => s.status === 'pending').length;
       const bTkt = $('#badge-tickets');
@@ -731,7 +729,7 @@
           mode: 'app',
           title: 'Scout Application Accepted (Roles Unlocked)',
           when: 'Send right after an applicant confirms they read the Welcome message and you unlock their Learning / Scout role.',
-          build: v => `Awesome — welcome to the **Rushed** scouting team! ⚡\n\nYour roles are now unlocked. Here’s how to get moving fast:\n1. Sign into the **Rushed Scouting Dashboard**: <https://rushedstudio.xyz/dashboard/> and link your Discord.\n2. Complete the quick **Scout Academy** modules + drill (takes ~10 mins) and check **Auto-Finder** for live takeover targets.\n3. Use the **Scout Tools** tab for Outreach & Discovery scripts and the Valuation Calculator before bringing deals to Founders.\n\nLet us know in tickets if you have any questions — let’s close your first deal!`,
+          build: v => `Awesome — welcome to the **Rushed** scouting team! ⚡\n\nYour roles are now unlocked. Here’s how to get moving fast:\n1. Sign into the **Rushed Scouting Dashboard**: <https://rushedstudio.xyz/dashboard/> and link your Discord.\n2. Do the **Scout Academy** (5 questions, then find 3 games) and check **Auto-Finder** for ideas. You earn ${v.appFee} of every game you get us.\n3. Use the **Scout Tools** tab for Outreach & Discovery scripts and the Valuation Calculator before bringing deals to Founders.\n\nLet us know in tickets if you have any questions — let’s close your first deal!`,
         },
         {
           id: 'app_clarify',
@@ -1102,9 +1100,8 @@
       $('#st-gems').textContent = gems.length;
       $('#st-eff').textContent = gems.length ? (gems.reduce((t, g) => t + eff(g), 0) / gems.length).toFixed(1) : '—';
       if (isLearning()) {
-        $('#st-pending-label').textContent = 'Courses passed';
-        const done = COURSES.filter(c => trainingProg.some(p => p.user_id === me.id && p.module_id === c.id && p.completed)).length;
-        $('#st-pending').textContent = `${done}/${COURSES.length}`;
+        $('#st-pending-label').textContent = 'Academy games passed';
+        $('#st-pending').textContent = `${Math.min(passedGames(me.id), REQUIRED_TRIALS)} of ${REQUIRED_TRIALS}`;
       } else {
         $('#st-pending-label').textContent = isStaff() ? 'Waiting for review' : 'Your waiting games';
         $('#st-pending').textContent = games.filter(g => g.status === 'pending' && (isStaff() || g.submitted_by === me.id)).length;
@@ -1286,318 +1283,71 @@
       tf.ccu.value = r.playing ?? '';
       tf.visits.value = r.visits ?? '';
       liveTrialEff();
-      setTrainTab('trials');
+      setTrainTab('learn');
       location.hash = '#training';
       setTimeout(() => tf.thesis.focus(), 100);
-      toast(`Loaded "${r.name}" into your Trial Dossier — write your thesis!`);
+      toast(`${r.name} is filled in. Just say why you picked it.`);
     };
 
-    /* ---------- RUSHED Scout Academy (Interactive 4-Slide Courses, Case-Study Slider, Trials & Staff Grading) ---------- */
+    /* ---------- Scout academy: read, 5 questions, 3 games ---------- */
+    // What a scout earns, as % of the price RUSHED pays. Change it here and every mention updates.
+    const SCOUT_CUT = 10;
+    $$('[data-cut]').forEach(x => { x.textContent = `${SCOUT_CUT}%`; });
+    $('#earn-eg').replaceChildren(...[500, 2000, 10000].map(n => el('div', {}, el('dt', {}, `$${n.toLocaleString()} game`), el('dd', {}, `$${(n * SCOUT_CUT / 100).toLocaleString()} for you`))));
+
     const DRILL_ID = 'drill-case-studies';
     const REQUIRED_TRIALS = 3;
-    const COURSES = [
-      {
-        id: 'eff-factor',
-        tag: 'Module 1',
-        duration: '~4 min · 3-Q exam',
-        title: 'Acquisition Fundamentals & Efficiency Factor',
-        summary: 'Why active players (CCU) alone can fool you, and how Efficiency Factor reveals real player retention.',
-        explain: 'When RUSHED looks to buy a Roblox game, we don\'t just look at how many players are online right now (CCU). A game with 400 CCU could be a dying 2020 game that already burned through 30 million players — OR it could be an addictive new hit with only 100,000 total visits that players keep coming back to every day. Efficiency Factor separates the two in one formula: (Current CCU ÷ Total Visits) × 1,000.',
-        example: 'Compare Game A (400 CCU, 30,000,000 visits → Efficiency 0.013) vs Game B (400 CCU, 100,000 visits → Efficiency 4.00). Both look identical on the surface at 400 CCU, but Game B has 300x stronger retention relative to its lifetime traffic — meaning it has huge room to grow once RUSHED markets and updates it.',
-        hasCalculator: true,
-        benchmarks: [
-          'Under 1.0 → Low / saturated. Most players who tried it didn\'t stick around (usually skip unless a huge recent comeback).',
-          '1.0 – 2.0 → Promising. Worth inspecting likes, update age, and monetization.',
-          '2.0 – 5.0 → Strong Target Game. High retention relative to total visits.',
-          '5.0+ → Outlier standout. Always double-check it isn\'t a 24-hour paid ad spike or botted traffic.'
-        ],
-        good: [
-          '400 CCU with 120K visits (3.33 Efficiency) holding steady for 7+ days.',
-          'Organic players returning without heavy front-page sponsors.',
-          'Strong Efficiency paired with 85%+ likes.'
-        ],
-        bad: [
-          '400 CCU with 35M visits (0.01 Efficiency) — old, saturated audience.',
-          'Judging a game from CCU alone without checking Total Visits.',
-          'Pitching a 1-day-old game with 20.0 Efficiency caused purely by a launch sponsor.'
-        ],
-        quiz: [
-          { q: 'A game has 600 CCU and 200,000 total visits. What is its Efficiency Factor?', opts: ['0.30', '3.00', '30.0'], ans: 1, why: '(600 ÷ 200,000) × 1,000 = 3.00, which is a strong candidate.' },
-          { q: 'Which game signals stronger retention & takeover upside?', opts: ['400 CCU with 30M visits', '400 CCU with 120K visits'], ans: 1, why: '400 CCU on 120K visits = 3.33 Efficiency vs 0.013 on 30M visits.' },
-          { q: 'A brand-new 24-hour-old game has 15.0 Efficiency. What should you do?', opts: ['Verify whether traffic is from temporary ads/TikTok spikes before pitching', 'Assume it is guaranteed gold and skip risk checks'], ans: 0, why: 'Brand-new ad spikes inflate Efficiency temporarily — always check durability.' }
-        ]
-      },
-      {
-        id: 'takeover-signals',
-        tag: 'Module 2',
-        duration: '~5 min · 3-Q exam',
-        title: 'Takeover Signal Analysis & Red Flags',
-        summary: 'How to spot burned-out owners ready to sell — and instantly filter out IP traps and bots.',
-        explain: 'Finding a good game isn\'t enough — the owner also has to be realistically willing to sell at a fair price. On Roblox, the sweetest acquisition targets are games sitting between 50 and 5,000 CCU that STILL pull steady players and 85%+ likes even though the developer hasn\'t pushed an update in 30 to 180+ days. Why? Because it proves players love the core game on its own, AND the creator is often tired, busy with school/work, or ready to cash out.',
-        example: 'If a solo developer made a stylized Tycoon 6 months ago, hasn\'t updated it in 90 days, and it STILL holds 450 CCU with 91% likes — that\'s gold. Meanwhile, a 2,000 CCU anime battlegrounds game using copyrighted One Piece / JJK characters is an automatic PASS because one DMCA strike deletes the entire investment overnight.',
-        benchmarks: [
-          'Acquirable CCU sweet spot: 50 – 5,000 CCU (big enough to prove demand, affordable enough to acquire).',
-          'Like ratio: Aim for 85%+ likes. Under 70% means broken mechanics, clickbait, or angry players.',
-          'Update gap: 30 – 180+ days without updates while holding steady or growing CCU.',
-          'Owner type: Solo developers are usually much faster and cleaner to negotiate with than big multi-owner studios.'
-        ],
-        good: [
-          'Original concept/art with zero copyrighted anime, movie, or brand IP.',
-          '85%+ likes + 60+ days without updates + steady organic CCU.',
-          'Solo developer or small 2-person group.'
-        ],
-        bad: [
-          'Copyrighted IP (Anime clones, Squid Game, Marvel/Disney/Nintendo) → instant DMCA PASS.',
-          'Botted CCU (hundreds of players, almost no favorites, empty servers or default bacon avatars).',
-          'Short-lived viral meme trend games that die after 1–2 weeks.'
-        ],
-        quiz: [
-          { q: 'What is RUSHED\'s primary acquirable CCU sweet spot?', opts: ['5–20 CCU', '50–5,000 CCU', '50,000+ CCU'], ans: 1, why: '50–5,000 CCU balances proven demand with realistic acquisition pricing.' },
-          { q: 'You find a 1,200 CCU game with 92% likes, but it uses copyrighted anime characters and names. What is the call?', opts: ['SCOUT — high CCU overrides copyright', 'PASS — DMCA / copyright takedown risk'], ans: 1, why: 'Copyrighted IP can be DMCA-deleted overnight, wiping out the entire acquisition.' },
-          { q: 'Why does a 90-day update gap paired with steady 400 CCU and 90% likes score high?', opts: ['The core loop retains players organically and the dev may be ready to sell', 'It means Roblox forgot to delete the game'], ans: 0, why: 'Durable organic demand without updates proves product-market fit and owner fatigue.' }
-        ]
-      },
-      {
-        id: 'valuation-monetization',
-        tag: 'Module 3',
-        duration: '~4 min · 3-Q exam',
-        title: 'Valuation, Retention & Monetization Upside',
-        summary: 'How RUSHED grows a game\'s revenue 3x–5x after buying it — and how to spot untapped upside.',
-        explain: 'RUSHED makes acquisitions work by buying games that players LOVE but that haven\'t been properly monetized or updated yet. Think of it like buying a popular neighborhood restaurant that never added delivery or a lunch menu. When you join a candidate game for 5 minutes, check its shop: if it has 800 CCU and 91% likes, yet only sells 2 basic gamepasses, RUSHED can ethically add starter packs, seasonal passes, VIP perks, and weekly updates to multiply revenue.',
-        example: 'Game X has 700 CCU, 90% likes, 18-minute average playtime, and only 2 gamepasses (2x Cash & VIP). Game Y has 700 CCU, 61% likes, and already bombards players with 25 pay-to-win popups. Game X has massive growth upside; Game Y is already squeezed dry and losing player trust.',
-        benchmarks: [
-          'Session length: 12–25+ minute average playtime shows a sticky gameplay loop.',
-          'Day-1 retention: 15–25%+ tells Roblox\'s Home algorithm to keep pushing the game for free.',
-          'Best genres for live-ops: Simulators, Tycoons, Incremental, Tower Defense, Survival, RPG, and progression games.',
-          'DevEx math: Remember Roblox takes a 30% marketplace cut before any Robux can be cashed out via DevEx.'
-        ],
-        good: [
-          'Fun progression loop with very few gamepasses or missing starter packs/live-ops.',
-          'High likes (88%+) showing players genuinely enjoy the game.',
-          'Clear ideas for weekly updates, new worlds, or rebirth/progression tiers.'
-        ],
-        bad: [
-          'Aggressive pay-to-win cash grabs with <65% likes and 20+ overpriced passes.',
-          'Purely social hangout maps with no gameplay loop or natural reason to spend.',
-          'Assuming gross Robux sales equal 100% profit (ignoring Roblox\'s 30% fee).'
-        ],
-        quiz: [
-          { q: 'Which game offers higher post-acquisition revenue upside for RUSHED?', opts: ['800 CCU, 91% likes, only 2 basic gamepasses', '800 CCU, 62% likes, already packed with 25 aggressive pay-to-win passes'], ans: 0, why: 'An under-monetized, loved game can be ethically scaled with live-ops and starter packs.' },
-          { q: 'Why do high playtime and Day-1 retention matter so much on Roblox?', opts: ['They drive organic Home/Discovery algorithm recommendations and revenue', 'They only affect the game thumbnail'], ans: 0, why: 'Roblox\'s recommendation engine heavily weights session length and repeat play.' },
-          { q: 'When estimating developer earnings, what should you remember about Roblox fees?', opts: ['Roblox takes a 30% marketplace cut before DevEx conversion', 'Developers keep 100% of every Robux spent'], ans: 0, why: 'Gross Robux is always higher than net take-home after Roblox\'s 30% cut.' }
-        ]
-      },
-      {
-        id: 'dev-osint',
-        tag: 'Module 4',
-        duration: '~4 min · 3-Q exam',
-        title: 'Finding Developers & Contact Verification',
-        summary: 'How to trace the real game owner in under 2 minutes using Roblox profiles, groups & our Discord bot.',
-        explain: 'Even the best Roblox game in the world is useless if nobody can reach the actual owner. Scouts do fast, clean detective work (OSINT) to find the decision-maker: either the individual User creator, or the Rank-255 Group Holder if the game belongs to a Roblox Group. Never waste time pitching a random Discord moderator who has zero authority to sell the game.',
-        example: 'Step-by-step using our RUSHED Discord bot: 1) Run `/game <link>` to check live Efficiency, creator type, and description links. 2) If it\'s a group, run `/group <id>` to find the Group Owner and check group shouts. 3) Run `/socials <owner username or game link>` to pull public Discord, X/Twitter, YouTube, and owned groups automatically!',
-        benchmarks: [
-          'Check order: Game Description → Linked Discord/X icons → Roblox Group Description & Shout → Owner\'s Roblox Bio → Discord Server Owner.',
-          'Always verify the person you found is the actual owner (Rank 255 / creator), not just a scripter or moderator.',
-          'Log every verified link you find cleanly inside your submission or Trial Dossier.'
-        ],
-        good: [
-          'Using `/game`, `/group`, `/groupgames`, and `/socials` in Discord to map the owner fast.',
-          'Confirming the Discord server owner matches the Roblox creator.',
-          'Writing clearly what you checked even if a dev has private socials.'
-        ],
-        bad: [
-          'DMing a random community mod asking to buy the game.',
-          'Submitting a game without even checking the creator\'s profile or group.',
-          'Spamming a creator on 4 different platforms in one hour.'
-        ],
-        quiz: [
-          { q: 'A game is owned by a Roblox Group. Who is the real decision-maker to locate?', opts: ['Any Discord moderator in their server', 'The Rank-255 Group Owner / Studio Founder'], ans: 1, why: 'Only the actual owner (or confirmed partner with ownership rights) can sell the game.' },
-          { q: 'Which RUSHED Discord bot command quickly pulls a Roblox user\'s bio links and owned groups?', opts: ['/socials', '/untrack'], ans: 0, why: '/socials resolves a username, profile URL, or game URL to surface public social links & owned groups.' },
-          { q: 'What should you record when submitting a game or trial dossier?', opts: ['Exact verified Discord invite / X handle / owner username (or note what you checked)', 'Leave socials blank without checking'], ans: 0, why: 'Clean contact intel saves the outreach team hours.' }
-        ]
-      },
-      {
-        id: 'outreach-protocol',
-        tag: 'Module 5',
-        duration: '~4 min · 3-Q exam',
-        title: 'Outreach Protocol & Deal Etiquette',
-        summary: 'How to message creators professionally, avoid double-DMing, and hand off warm leads.',
-        explain: 'Developers get spammed by low-effort buyers every day — that\'s why RUSHED wins deals by acting like real professionals. Before messaging any creator (once you\'re a Scout), ALWAYS check Target Games & Dev Outreach so two scouts never message the same developer. Keep your opener short (2–4 sentences), genuine, and tailored to their specific game.',
-        example: 'Strong opener: "Hey [Name], I\'ve been playing [Game] — really love the [specific mechanic]. I scout acquisitions for RUSHED and we\'re looking for original games like yours to invest in or acquire. Would you ever be open to a quick chat?" — Short, respectful, zero spam, and never quoting unauthorized dollar amounts!',
-        benchmarks: [
-          'Opener length: 2–4 clean sentences mentioning something real about their game.',
-          'Pricing rule: NEVER invent or quote a purchase price without Owner/Management approval.',
-          'Pipeline tracking: Update Outreach status immediately (`Contacted` → `In Talks` → `Deal Closed` / `Declined`).'
-        ],
-        good: [
-          'Checking Target Games & Dev Outreach before sending a DM.',
-          'Polite, personalized first message that invites a conversation.',
-          'Looping in Management/Owners the moment a dev asks for valuation or offers.'
-        ],
-        bad: [
-          'Two scouts messaging the same creator because nobody checked the dashboard.',
-          'Making up fake cash offers or sharing internal RUSHED dashboard scores/screenshots.',
-          'Being rude or pushy when a dev says "not interested right now".'
-        ],
-        quiz: [
-          { q: 'Before sending a first message to a developer as a Scout, what must you check?', opts: ['Check Target Games & Dev Outreach to ensure nobody else contacted them', 'Send the same message from 2 accounts'], ans: 0, why: 'Double-messaging looks unprofessional and hurts RUSHED\'s credibility.' },
-          { q: 'A developer replies asking "How much will RUSHED pay?" What should a Scout do?', opts: ['Make up a big offer on the spot', 'Loop in Management/Owners to handle valuation and official offers'], ans: 1, why: 'Only Owners/Management authorize purchase offers and terms.' },
-          { q: 'If a developer politely declines to sell, how should you respond?', opts: ['Thank them respectfully and mark Outreach as Declined', 'Spam follow-ups until they block you'], ans: 0, why: 'Developers often come back months later if you leave a great impression.' }
-        ]
-      },
-      {
-        id: 'opsec-standards',
-        tag: 'Module 6',
-        duration: '~3 min · 3-Q exam',
-        title: 'Confidentiality, Data Accuracy & Promotion',
-        summary: 'Protecting RUSHED\'s deal flow, keeping data clean, and graduating from Learning to Scout.',
-        explain: 'Our competitive edge is our private list of Target Games, Auto-Finder takeover scores, and active outreach conversations. If leads leak to rival buyers, deals get bid up or stolen overnight. Everything inside the RUSHED dashboard is strictly confidential to the team — and our Discord bot automatically syncs roles so access stays locked to verified members.',
-        example: 'To earn your official Scout role from Learning, you clear 3 concrete gates: 1) Pass all 6 Core Curriculum exams (100% each), 2) Pass the 4/4 Case-Study Practical Drill, and 3) Get 3 real Trial Dossiers marked Passed by Staff. Once certified, Staff give you the Scout role in Discord and full dashboard tools unlock automatically!',
-        benchmarks: [
-          'Gate 1: 6/6 Core Courses (100% score on every exam).',
-          'Gate 2: 4/4 on the "Scout or Pass?" Practical Drill.',
-          'Gate 3: 3 Passed Trial Dossiers graded by Staff.',
-          'Scout Leaderboard: +1 pt per submission, +3 pts per approved target, +review stars, +5 pts per closed deal.'
-        ],
-        good: [
-          'Keeping all leads, outreach notes, and screenshots strictly inside RUSHED.',
-          'Using real Roblox links so hourly CCU/visit graphs track accurately.',
-          'Submitting thoughtful, well-researched targets instead of low-effort spam.'
-        ],
-        bad: [
-          'Sharing Target Games or Auto-Finder lists with friends outside RUSHED.',
-          'Submitting duplicate games or made-up stats to farm points.',
-          'Expecting Scout access without completing the Academy gates.'
-        ],
-        quiz: [
-          { q: 'Is it allowed to share dashboard game leads with a developer friend outside RUSHED?', opts: ['No — all dashboard leads and data are strictly internal', 'Yes, if it is only one game'], ans: 0, why: 'Leaking leads destroys our acquisition edge and violates team trust.' },
-          { q: 'What happens automatically if a member loses their RUSHED Discord role or leaves the server?', opts: ['The bot automatically pauses their dashboard access', 'Nothing changes'], ans: 0, why: 'Our Discord bot syncs server roles in real time to protect team data.' },
-          { q: 'What are the 3 gates to qualify for the Scout role from Learning?', opts: ['6/6 Courses + 4/4 Case-Study Drill + 3 Passed Trial Dossiers', 'Just signing in once'], ans: 0, why: 'Every Scout proves they understand metrics, red flags, and real scouting before touching the live board.' }
-        ]
-      }
+    // The old lessons. Passing the quick check ticks them all, so the Discord bot still counts people as trained.
+    const LESSON_IDS = ['eff-factor', 'takeover-signals', 'valuation-monetization', 'dev-osint', 'outreach-protocol', 'opsec-standards'];
+    const QUIZ = [
+      { q: 'You find a game and RUSHED buys it. What do you get?', opts: ['Nothing, it\'s practice', `${SCOUT_CUT}% of the price`, 'A free gamepass'], ans: 1, why: `You get ${SCOUT_CUT}% of the price, every time.` },
+      { q: 'Which game is the better find?', opts: ['400 players, 30 million visits', '400 players, 100 thousand visits'], ans: 1, why: 'Same players with far fewer visits means people keep coming back.' },
+      { q: 'A game has great numbers but uses One Piece characters. What do you do?', opts: ['Skip it', 'Send it in'], ans: 0, why: 'It can be taken down for copyright, so we never buy those.' },
+      { q: 'Which owner is more likely to sell?', opts: ['One who updated yesterday', 'One who hasn\'t updated in 2 months'], ans: 1, why: 'A quiet owner has often moved on.' },
+      { q: 'The owner asks how much we\'ll pay. What do you do?', opts: ['Offer a price', 'Pass them to a Founder'], ans: 1, why: 'Only Founders talk about price.' },
     ];
+    const passedCheck = id => trainingProg.some(p => p.user_id === id && p.module_id === DRILL_ID && p.completed);
+    const passedGames = id => trials.filter(t => t.user_id === id && t.status === 'passed').length;
 
-    const DRILL_CASES = [
-      {
-        id: 'c1',
-        name: 'Ore Forge Incremental',
-        genre: 'Incremental · Solo Developer',
-        stats: '640 CCU · 190K Visits · Efficiency 3.37 · 91% Likes · Last updated 74 days ago',
-        notes: 'Original voxel art & crafting loop. Only 2 gamepasses (2x Speed, VIP). Owner\'s profile lists a public Discord server with 1.8K members and says "busy with college".',
-        breakdown: [
-          'CCU (640): Right inside our 50–5,000 acquirable sweet spot.',
-          'Efficiency (3.37): Strong retention — active players are high compared to only 190K total visits.',
-          'Likes (91%) & Update Gap (74d): Players love the game even with no recent updates, and a busy college solo dev is a classic willing seller.',
-          'Monetization & IP: 100% original IP with only 2 gamepasses = big post-acquisition revenue upside.'
-        ],
-        answer: 'scout',
-        why: 'TEXTBOOK SCOUT: Sweet-spot 640 CCU, strong 3.37 Efficiency, 91% likes, 74-day update gap with organic retention, solo dev with reachable Discord, original IP, and massive monetization upside.'
-      },
-      {
-        id: 'c2',
-        name: 'Jujutsu Piece Battlegrounds',
-        genre: 'Fighting · Group (42K members)',
-        stats: '1,950 CCU · 480K Visits · Efficiency 4.06 · 89% Likes · Updated 3 days ago',
-        notes: 'Fast-growing anime arena brawler using copyrighted Jujutsu Kaisen & One Piece character names, models, and abilities.',
-        breakdown: [
-          'Numbers look tempting (1,950 CCU, 4.06 Efficiency, 89% likes), BUT look at the IP:',
-          'Copyrighted Anime IP: Uses Jujutsu Kaisen & One Piece names/models without a license.',
-          'Risk: One DMCA strike from the copyright holder permanently deletes the game and wipes out 100% of our investment.'
-        ],
-        answer: 'pass',
-        why: 'AUTOMATIC PASS: Even though CCU and Efficiency look tempting, heavy copyrighted anime IP creates severe DMCA takedown risk that can delete the entire game overnight.'
-      },
-      {
-        id: 'c3',
-        name: 'Mega Pet Clicker Classic',
-        genre: 'Simulator · Large Studio Group',
-        stats: '380 CCU · 48M Visits · Efficiency 0.008 · 64% Likes · Updated 18 days ago',
-        notes: '2021 simulator already packed with 22 expensive pay-to-win gamepasses, aggressive pop-up bundles, and declining 7-day CCU (-28%).',
-        breakdown: [
-          'Efficiency (0.008): Tiny! 48 million people have already tried it, and almost none stayed.',
-          'Likes (64%): Below our 85% quality bar — signals frustrated players.',
-          'Monetization & Trend: Already overloaded with 22 pay-to-win passes (no upside left) and CCU is shrinking (-28%).'
-        ],
-        answer: 'pass',
-        why: 'CLEAR PASS: Tiny 0.008 Efficiency on 48M visits shows a burned-out legacy game, 64% likes signals player frustration, monetization is already maxed out, and CCU is shrinking.'
-      },
-      {
-        id: 'c4',
-        name: 'Trench Line Defense',
-        genre: 'Tower Defense · Solo Developer',
-        stats: '290 CCU · 115K Visits · Efficiency 2.52 · 88% Likes · Last updated 52 days ago',
-        notes: 'Original WW-inspired stylized TD game with 18-min average playtime, +14% 7-day organic CCU growth, basic shop with no battle pass or starter pack. Dev X handle is linked in bio.',
-        breakdown: [
-          'CCU (290) & Efficiency (2.52): Solid acquirable size and strong Efficiency.',
-          'Growth (+14% 7d) despite 52d update gap: Organic demand is actually growing on its own!',
-          'Retention (18 min playtime) & Likes (88%): Very sticky core loop with easy monetization upside (starter pack / season pass) and a reachable solo dev.'
-        ],
-        answer: 'scout',
-        why: 'STRONG SCOUT: 290 CCU in our sweet spot, 2.52 Efficiency, 88% likes, growing CCU despite no update in 52 days, original IP, clear monetization room, and reachable solo dev.'
-      }
-    ];
-
-    let activeTrainTab = null;
-    let openCourseId = null;
-    let courseSlide = 0; // 0: Explain, 1: Numbers & Benchmarks, 2: Good vs Bad, 3: Exam
-    let drillIdx = 0;
-    let drillPicks = {};
-    let drillExplainOpen = false;
-    let staffTrialFilter = 'pending';
-    let lastDrillResults = null;
-
-    const getTrainTabs = () => (isStaff() ? ['roadmap', 'courses', 'drill', 'trials', 'staff'] : ['roadmap', 'courses', 'drill', 'trials']);
+    let trainTab = null, staffTrialFilter = 'pending';
     const setTrainTab = tab => {
-      const tabs = getTrainTabs();
-      if (!tabs.includes(tab)) tab = 'roadmap';
-      activeTrainTab = tab;
-      $$('#train-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.trainTab === tab)));
-      $$('#view-training .train-panel').forEach(p => { p.hidden = p.id !== `train-panel-${tab}`; });
-      const idx = tabs.indexOf(tab);
-      const prevBtn = $('#train-prev-tab'), nextBtn = $('#train-next-tab');
-      if (prevBtn) prevBtn.disabled = idx <= 0;
-      if (nextBtn) nextBtn.disabled = idx >= tabs.length - 1;
-      const activeBtn = $(`#train-tabs button[data-train-tab="${tab}"]`);
-      if (activeBtn && activeBtn.scrollIntoView) activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      trainTab = isStaff() ? tab : 'learn';
+      $$('#train-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.trainTab === trainTab)));
+      $$('#view-training .train-panel').forEach(p => { p.hidden = p.id !== `train-panel-${trainTab}`; });
     };
-    $$('#train-tabs button').forEach(b => b.addEventListener('click', () => { setTrainTab(b.dataset.trainTab); renderTraining(); }));
-    $('#train-prev-tab').addEventListener('click', () => {
-      const tabs = getTrainTabs(), i = tabs.indexOf(activeTrainTab);
-      if (i > 0) { setTrainTab(tabs[i - 1]); renderTraining(); }
-    });
-    $('#train-next-tab').addEventListener('click', () => {
-      const tabs = getTrainTabs(), i = tabs.indexOf(activeTrainTab);
-      if (i < tabs.length - 1) { setTrainTab(tabs[i + 1]); renderTraining(); }
-    });
+    $$('#train-tabs button').forEach(b => b.addEventListener('click', () => setTrainTab(b.dataset.trainTab)));
     $$('#staff-trial-chips button').forEach(b => b.addEventListener('click', () => {
       staffTrialFilter = b.dataset.tf;
       $$('#staff-trial-chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
       renderTraining();
     }));
 
-    // Left/Right keyboard arrows let users move smoothly side-to-side inside Scout Academy!
-    document.addEventListener('keydown', e => {
-      if (!me || $('#view-training').hidden) return;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      const dir = e.key === 'ArrowRight' ? 1 : -1;
-      if (activeTrainTab === 'courses' && openCourseId) {
-        const next = Math.max(0, Math.min(3, courseSlide + dir));
-        if (next !== courseSlide) { courseSlide = next; renderTraining(); }
-      } else if (activeTrainTab === 'drill') {
-        const next = Math.max(0, Math.min(DRILL_CASES.length - 1, drillIdx + dir));
-        if (next !== drillIdx) { drillIdx = next; drillExplainOpen = false; renderTraining(); }
-      } else {
-        const tabs = getTrainTabs(), i = tabs.indexOf(activeTrainTab);
-        const next = Math.max(0, Math.min(tabs.length - 1, i + dir));
-        if (next !== i) { setTrainTab(tabs[next]); renderTraining(); }
-      }
+    const quizForm = $('#quiz-form');
+    $('#quiz-list').replaceChildren(...QUIZ.map((x, i) => el('fieldset', { class: 'quick-q' },
+      el('legend', {}, x.q),
+      ...x.opts.map((o, n) => el('label', { class: 'quiz-opt' }, el('input', { type: 'radio', name: `q${i}`, value: n }), o)),
+      el('p', { class: 'note', id: `quiz-why-${i}` }))));
+    quizForm.addEventListener('submit', e => {
+      e.preventDefault();
+      const note = $('#quiz-note');
+      const picks = QUIZ.map((x, i) => { const c = $(`input[name=q${i}]:checked`, quizForm); return c ? Number(c.value) : null; });
+      if (picks.includes(null)) return say(note, 'Answer all 5 first.', true);
+      const right = QUIZ.map((x, i) => picks[i] === x.ans), score = right.filter(Boolean).length;
+      QUIZ.forEach((x, i) => say($(`#quiz-why-${i}`), `${right[i] ? 'Right.' : 'Not quite.'} ${x.why}`, !right[i]));
+      if (score < QUIZ.length) return say(note, `${score} out of ${QUIZ.length}. Fix the ones marked "Not quite" and check again.`, true);
+      busy($('button[type=submit]', quizForm), async () => {
+        const now = new Date().toISOString();
+        const ok = await run(sb.from('training_progress').upsert([...LESSON_IDS, DRILL_ID].map(module_id => ({
+          user_id: me.id, module_id, completed: true, quiz_score: score, quiz_total: QUIZ.length, completed_at: now, updated_at: now,
+        })), { onConflict: 'user_id,module_id' }), 'All 5 right!');
+        if (ok) say(note, 'All right. Now find your 3 games below.');
+      });
     });
 
     const tf = $('#trial-form');
     const liveTrialEff = () => {
       const c = Number(tf.ccu.value), v = Number(tf.visits.value);
-      $('#trial-eff').textContent = v > 0 ? `Efficiency factor: ${((c / v) * 1000).toFixed(2)} · ${verdict((c / v) * 1000)}` : 'Efficiency factor: —';
+      $('#trial-eff').textContent = v > 0 ? `Efficiency ${((c / v) * 1000).toFixed(2)}. ${verdict((c / v) * 1000)}.` : '';
     };
     tf.ccu.addEventListener('input', liveTrialEff); tf.visits.addEventListener('input', liveTrialEff);
     let trialLookupFor = null;
@@ -1610,18 +1360,18 @@
         for (let i = 0; i < 10 && trialLookupFor === id; i++) {
           const { data, error } = await sb.rpc('roblox_lookup', { place: Number(id) });
           if (trialLookupFor !== id) return;
-          if (error) return say(note, 'Fill the numbers in by hand.', true);
+          if (error) return ($('#trial-more').open = true, say(note, 'Couldn\'t find it. Fill in the details below.', true));
           if (data && data.last_synced) {
             if (!tf.name.value) tf.name.value = data.name || '';
             const genre = data.subgenre || data.genre;
             if (genre) { if (!$$('option', tf.genre).some(o => o.value === genre)) tf.genre.append(el('option', { value: genre }, genre)); if (!tf.genre.value) tf.genre.value = genre; }
             tf.ccu.value = data.playing ?? ''; tf.visits.value = data.visits ?? '';
             liveTrialEff();
-            return say(note, `Filled in from Roblox. ${likeText(data)} likes, updated ${sinceText(daysSince(data.updated))}.`);
+            return say(note, `Found ${data.name || 'it'}. ${likeText(data)} likes, updated ${sinceText(daysSince(data.updated))}.`);
           }
           await new Promise(res => setTimeout(res, 1500));
         }
-        if (trialLookupFor === id) say(note, 'Roblox is slow to answer. Fill the numbers in by hand.', true);
+        if (trialLookupFor === id) ($('#trial-more').open = true, say(note, 'Roblox is slow right now. Fill in the details below.', true));
       })();
     });
     tf.addEventListener('submit', e => {
@@ -1630,18 +1380,18 @@
       const v = k => tf[k].value.trim();
       const id = placeId(v('link'));
       if (!id) return say(msg, 'Paste a valid Roblox game link or Place ID.', true);
-      if (!v('name') || !v('genre')) return say(msg, 'Fill in the game name and genre.', true);
-      if (v('ccu') === '' || v('visits') === '' || Number(v('ccu')) < 0 || Number(v('visits')) < 0) return say(msg, 'Enter current CCU and total visits.', true);
-      if (v('thesis').length < 20) return say(msg, 'Write a proper Acquisition Thesis (at least 20 characters).', true);
-      if (!v('socials')) return say(msg, 'Fill in Developer & Socials found (or note what you checked).', true);
-      if (v('risks').length < 10) return say(msg, 'Fill in Risks & Red Flags checked (at least 10 characters).', true);
-      const formattedDossier = `ACQUISITION THESIS:\n${v('thesis')}\n\nDEVELOPER & SOCIALS:\n${v('socials')}\n\nRISKS & RED FLAGS:\n${v('risks')}`.slice(0, 2000);
+      if (!v('name') || !v('genre') || v('ccu') === '' || v('visits') === '' || Number(v('ccu')) < 0 || Number(v('visits')) < 0) {
+        $('#trial-more').open = true;
+        return say(msg, 'Fill in the game details first.', true);
+      }
+      if (v('thesis').length < 10) return say(msg, 'Say why you picked it. One sentence is enough.', true);
+      const pitch = `${v('thesis')}${v('socials') ? `\n\nOwner: ${v('socials')}` : ''}`.slice(0, 2000);
       busy($('button[type=submit]', tf), async () => {
         const ok = await run(sb.from('trial_submissions').insert({
           user_id: me.id, link: id, name: v('name').slice(0, 120), genre: v('genre'),
-          ccu: Math.round(Number(v('ccu'))), visits: Math.round(Number(v('visits'))), pitch: formattedDossier,
-        }), 'Trial dossier submitted for Staff review!');
-        if (ok) { tf.reset(); trialLookupFor = null; say($('#trial-lookup-note'), ''); liveTrialEff(); say(msg, 'Submitted! Staff will grade your dossier soon.'); }
+          ccu: Math.round(Number(v('ccu'))), visits: Math.round(Number(v('visits'))), pitch,
+        }), 'Sent to staff');
+        if (ok) { tf.reset(); $('#trial-more').open = false; trialLookupFor = null; say($('#trial-lookup-note'), ''); liveTrialEff(); say(msg, 'Sent. Staff will check it soon.'); }
       });
     });
 
@@ -1655,317 +1405,38 @@
       }), `Promoted "${t.name}" to the live Review Queue!`);
     };
 
-    const buildQuizHelper = (openByDefault = false) => {
-      const cIn = el('input', { type: 'number', min: 0, value: '600', placeholder: 'CCU' });
-      const vIn = el('input', { type: 'number', min: 1, value: '200000', placeholder: 'Visits' });
-      const effOut = el('p', { class: 'live-eff' });
-      const rIn = el('input', { type: 'number', min: 0, value: '1000000', placeholder: 'Gross Robux' });
-      const devOut = el('p', { class: 'hint' });
-      const upd = () => {
-        const c = Number(cIn.value) || 0, v = Number(vIn.value) || 0;
-        const r = v > 0 ? (c / v) * 1000 : 0;
-        effOut.textContent = v > 0 ? `Efficiency = (${c} ÷ ${v.toLocaleString()}) × 1,000 = ${r.toFixed(2)} · ${verdict(r)}` : 'Enter visits > 0';
-        const gross = Math.max(0, Number(rIn.value) || 0);
-        const net = gross * 0.7;
-        devOut.textContent = `After 30% Roblox cut: ${fmt(net)} R$ net ≈ $${Math.round(net * 0.0035).toLocaleString()} DevEx USD`;
-      };
-      [cIn, vIn, rIn].forEach(i => i.addEventListener('input', upd));
-      upd();
-      const det = el('details', { class: 'quiz-helper', open: openByDefault },
-        el('summary', {}, '⌘ Scout Scratchpad · Efficiency & DevEx Calculator (click to toggle)'),
-        el('div', { class: 'quiz-helper-body' },
-          el('div', { class: 'inline' }, el('label', {}, 'CCU', cIn), el('label', {}, 'Total Visits', vIn)),
-          effOut,
-          el('div', { class: 'inline' }, el('label', {}, 'Gross Robux (30% cut helper)', rIn)),
-          devOut,
-          el('p', { class: 'hint' }, 'Sweet spot: 50–5,000 CCU · Likes ≥ 85% · Update gap 30–180d · Original IP (no copyrighted anime/brands).')));
-      return det;
-    };
-
     function renderTraining() {
-      if (!activeTrainTab) activeTrainTab = isStaff() ? 'staff' : 'roadmap';
-      setTrainTab(activeTrainTab);
-      const exempt = isScout();
-      const myProg = new Map(trainingProg.filter(p => p.user_id === me.id).map(p => [p.module_id, p]));
-      const doneCourses = COURSES.filter(c => myProg.get(c.id)?.completed).length;
-      const drillDone = !!myProg.get(DRILL_ID)?.completed;
-      const myTrials = trials.filter(t => t.user_id === me.id);
-      const passedTrials = myTrials.filter(t => t.status === 'passed').length;
-      const certified = exempt || (doneCourses >= COURSES.length && drillDone && passedTrials >= REQUIRED_TRIALS);
-      const totalPoints = COURSES.length + 1 + REQUIRED_TRIALS;
-      const earnedPoints = doneCourses + (drillDone ? 1 : 0) + Math.min(REQUIRED_TRIALS, passedTrials);
-      const pct = exempt ? 100 : Math.round((earnedPoints / totalPoints) * 100);
-      const roleLabel = ROLES[me.role] || me.role;
+      setTrainTab(trainTab || (isStaff() ? 'staff' : 'learn'));
+      const checked = passedCheck(me.id), mine = trials.filter(t => t.user_id === me.id), passed = passedGames(me.id);
+      $('#quiz-state').textContent = checked ? 'Done' : '5 questions';
+      $('#my-trials-count').textContent = `${Math.min(passed, REQUIRED_TRIALS)} of ${REQUIRED_TRIALS} passed`;
+      $('#my-trials').replaceChildren(...mine.map(t => el('li', {},
+        el('div', { class: 'pick-top' }, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name), pill(t.status, TRIAL_STATUS[t.status] || t.status)),
+        el('small', {}, `${fmt(t.ccu)} playing, efficiency ${eff(t).toFixed(1)}, sent ${ago(t.created_at)}`),
+        t.feedback ? el('p', {}, `${nameOf(t.reviewed_by)}: ${t.feedback}`) : '')));
+      $('#my-trials-empty').hidden = mine.length > 0;
+      const done = $('#train-done');
+      done.hidden = !(isLearning() && checked && passed >= REQUIRED_TRIALS);
+      done.textContent = 'You\'ve finished. Message staff in Discord to get your Scout role.';
 
-      $('#train-summary-pill').className = `pill ${certified ? 'approved' : 'learning'}`;
-      $('#train-summary-pill').textContent = exempt
-        ? `Exempt: ${roleLabel}`
-        : certified
-          ? 'Certified, ready for Scout'
-          : `${pct}% Certified`;
-      $('#train-prog-bar').style.setProperty('--w', `${pct}%`);
-      $('#train-prog-text').textContent = exempt
-        ? (isStaff()
-            ? `As ${roleLabel}, you don't need to complete Scout Academy — you already have full access. Use Staff Grading to grade trainee trials, or browse any lesson as reference.`
-            : `As ${roleLabel}, you're already certified and have full scouting access — Scout Academy is optional for you.`)
-        : certified
-          ? 'All 3 gates cleared! Let Staff know in Discord to receive your Scout role.'
-          : `${pct}% complete · ${doneCourses}/${COURSES.length} courses · Drill ${drillDone ? 'passed' : 'pending'} · ${passedTrials}/${REQUIRED_TRIALS} trials passed`;
-
-      // Gate cards on Roadmap tab
-      const gateCard = (num, title, desc, done, stat, btnLabel, targetTab) => el('article', { class: `gate${done ? ' done' : ''}` },
-        el('div', { class: 'sub-top' }, el('span', { class: 'eyebrow' }, `Gate ${num}`), pill(done ? 'approved' : 'learning', stat)),
-        el('h3', {}, title),
-        el('p', {}, desc),
-        el('div', { class: 'row-btns' }, el('button', { type: 'button', class: `btn btn-sm ${done ? 'btn-ghost' : 'btn-discord'}`, onclick: () => { setTrainTab(targetTab); renderTraining(); } }, btnLabel)));
-      $('#train-gates').replaceChildren(
-        gateCard(1, 'Core Curriculum', 'Step through all 6 interactive RUSHED lessons and score 100% on every exam.', exempt || doneCourses >= COURSES.length, exempt ? `Exempt (${roleLabel})` : `${doneCourses}/${COURSES.length} passed`, exempt ? 'Preview courses' : (doneCourses >= COURSES.length ? 'Review courses' : 'Start courses'), 'courses'),
-        gateCard(2, 'Case-Study Practical Drill', 'Slide through 4 realistic Roblox games, inspect their stats, and make the right Scout or Pass call.', exempt || drillDone, exempt ? `Exempt (${roleLabel})` : (drillDone ? '4/4 Passed' : 'Not passed'), exempt ? 'Preview drill' : (drillDone ? 'Review drill' : 'Take drill'), 'drill'),
-        gateCard(3, 'Live Scouting Trials', `Submit ${REQUIRED_TRIALS} real Roblox game dossiers and get them passed by Staff.`, exempt || passedTrials >= REQUIRED_TRIALS, exempt ? `Exempt (${roleLabel})` : `${passedTrials}/${REQUIRED_TRIALS} passed`, exempt ? (isStaff() ? 'Open staff grading' : 'View trials') : 'Open trials', exempt && isStaff() ? 'staff' : 'trials')
-      );
-
-      // Courses tab: Interactive 4-Slide Lesson Reader + 6-module grid
-      const reader = $('#course-reader');
-      const cIdx = COURSES.findIndex(c => c.id === openCourseId);
-      const activeCourse = cIdx >= 0 ? COURSES[cIdx] : null;
-      if (activeCourse) {
-        const saved = myProg.get(activeCourse.id);
-        const done = !!(saved && saved.completed);
-        const SLIDE_NAMES = ['1 · The Idea', '2 · Numbers & Rules', '3 · Good vs Bad', '4 · Exam'];
-        const stepPills = el('div', { class: 'step-pills' }, ...SLIDE_NAMES.map((label, si) =>
-          el('button', {
-            type: 'button',
-            'aria-current': si === courseSlide ? 'step' : null,
-            onclick: () => { courseSlide = si; renderTraining(); },
-          }, label)
-        ));
-
-        let stageContent;
-        if (courseSlide === 0) {
-          stageContent = el('div', { class: 'slide-stage' },
-            el('span', { class: 'eyebrow' }, 'Step 1 of 4: the plain-English version'),
-            el('h3', {}, 'What this means & why RUSHED cares'),
-            el('p', {}, activeCourse.explain),
-            el('div', { class: 'callout' }, el('b', {}, 'Real-world Roblox example'), activeCourse.example));
-        } else if (courseSlide === 1) {
-          const kids = [
-            el('span', { class: 'eyebrow' }, 'Step 2 of 4: benchmarks and formula'),
-            el('h3', {}, 'How to read the numbers like a Scout'),
-            el('div', { class: 'reader-box' }, el('h4', {}, 'Key Benchmarks'), el('ul', {}, activeCourse.benchmarks.map(x => el('li', {}, x)))),
-          ];
-          if (activeCourse.hasCalculator) {
-            const cIn = el('input', { type: 'number', min: 0, value: '400', placeholder: 'e.g. 400' });
-            const vIn = el('input', { type: 'number', min: 1, value: '120000', placeholder: 'e.g. 120000' });
-            const out = el('p', { class: 'live-eff' });
-            const calc = () => {
-              const c = Number(cIn.value) || 0, v = Number(vIn.value) || 0;
-              const r = v > 0 ? (c / v) * 1000 : 0;
-              out.textContent = v > 0 ? `Result: ${r.toFixed(2)} Efficiency Factor · ${verdict(r)}` : 'Enter visits above 0 to calculate.';
-            };
-            cIn.addEventListener('input', calc); vIn.addEventListener('input', calc); calc();
-            kids.push(el('div', { class: 'calc-box' },
-              el('b', {}, 'Try it yourself · Interactive Efficiency Calculator'),
-              el('div', { class: 'inline' }, el('label', {}, 'Current CCU', cIn), el('label', {}, 'Total Visits', vIn)),
-              out));
-          }
-          stageContent = el('div', { class: 'slide-stage' }, ...kids);
-        } else if (courseSlide === 2) {
-          stageContent = el('div', { class: 'slide-stage' },
-            el('span', { class: 'eyebrow' }, 'Step 3 of 4: side by side'),
-            el('h3', {}, 'What gets approved vs. what gets skipped'),
-            el('div', { class: 'compare-grid' },
-              el('div', { class: 'cmp good' }, el('h4', {}, 'Strong signal'), el('ul', {}, activeCourse.good.map(x => el('li', {}, x)))),
-              el('div', { class: 'cmp bad' }, el('h4', {}, 'Red flag, skip it'), el('ul', {}, activeCourse.bad.map(x => el('li', {}, x))))));
-        } else {
-          const qForm = el('form', { class: 'quiz', novalidate: true });
-          const qNote = el('p', { class: 'note', role: 'status' });
-          const qHints = [];
-          activeCourse.quiz.forEach((item, qi) => {
-            const hintEl = el('p', { class: 'note small', hidden: true });
-            qHints.push(hintEl);
-            qForm.append(el('div', { class: 'quiz-q' },
-              el('b', {}, `Question ${qi + 1}. ${item.q}`),
-              ...item.opts.map((opt, oi) => el('label', { class: 'quiz-opt' },
-                el('input', { type: 'radio', name: `q${qi}`, value: String(oi), required: true }), opt)),
-              hintEl));
-          });
-          qForm.append(el('div', { class: 'row-btns' },
-            el('button', { type: 'submit', class: 'btn btn-ok' }, done ? 'Retake exam' : 'Check answers (100% to pass)')), qNote);
-          qForm.addEventListener('submit', e => {
-            e.preventDefault();
-            let score = 0;
-            for (let qi = 0; qi < activeCourse.quiz.length; qi++) {
-              const pick = $(`input[name="q${qi}"]:checked`, qForm);
-              if (!pick) return say(qNote, 'Answer every question before submitting.', true);
-              const right = Number(pick.value) === activeCourse.quiz[qi].ans;
-              if (right) score++;
-              qHints[qi].hidden = false;
-              say(qHints[qi], `${right ? 'Correct: ' : 'Incorrect: '}${activeCourse.quiz[qi].why}`, !right);
-            }
-            if (score < activeCourse.quiz.length) return say(qNote, `Score: ${score}/${activeCourse.quiz.length}. Read the explanations above and try again until you hit 100%.`, true);
-            busy($('button[type=submit]', qForm), async () => {
-              const ok = await run(sb.from('training_progress').upsert({
-                user_id: me.id, module_id: activeCourse.id, completed: true, quiz_score: score, quiz_total: activeCourse.quiz.length,
-                completed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-              }, { onConflict: 'user_id,module_id' }), `Passed "${activeCourse.title}" (100%)!`);
-              if (ok) {
-                if (cIdx < COURSES.length - 1) { openCourseId = COURSES[cIdx + 1].id; courseSlide = 0; }
-                else { openCourseId = null; setTrainTab('drill'); }
-                renderTraining();
-              }
-            });
-          });
-          stageContent = el('div', { class: 'slide-stage' },
-            el('span', { class: 'eyebrow' }, 'Step 4 of 4: exam'),
-            el('h3', {}, 'Prove you know it'),
-            buildQuizHelper(activeCourse.id === 'eff-factor' || activeCourse.id === 'valuation-monetization'),
-            qForm);
-        }
-
-        const slideFoot = el('div', { class: 'slide-foot' },
-          el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: courseSlide === 0, onclick: () => { courseSlide--; renderTraining(); } }, 'Previous slide'),
-            courseSlide < 3
-              ? el('button', { type: 'button', class: 'btn btn-discord btn-sm', onclick: () => { courseSlide++; renderTraining(); } }, 'Next slide')
-              : ''),
-          el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: cIdx <= 0, onclick: () => { openCourseId = COURSES[cIdx - 1].id; courseSlide = 0; renderTraining(); } }, 'Prev module'),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: cIdx >= COURSES.length - 1, onclick: () => { openCourseId = COURSES[cIdx + 1].id; courseSlide = 0; renderTraining(); } }, 'Next module')));
-
-        reader.hidden = false;
-        reader.replaceChildren(el('div', { class: 'reader' },
-          el('div', { class: 'view-head' },
-            el('div', {}, el('span', { class: 'eyebrow' }, `${activeCourse.tag} · ${activeCourse.duration}`), el('h2', {}, activeCourse.title)),
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { openCourseId = null; renderTraining(); } }, 'All modules')),
-          stepPills,
-          stageContent,
-          slideFoot));
-      } else {
-        reader.hidden = true;
-        reader.replaceChildren();
-      }
-
-      $('#course-list').replaceChildren(...COURSES.map(c => {
-        const saved = myProg.get(c.id);
-        const done = !!(saved && saved.completed);
-        return el('article', { class: `course${done ? ' done' : ''}` },
-          el('div', { class: 'sub-top' },
-            el('span', { class: 'eyebrow' }, c.tag),
-            pill(done ? 'approved' : 'learning', done ? `Passed ${saved.quiz_score}/${saved.quiz_total}` : c.duration)),
-          el('h3', {}, c.title),
-          el('p', {}, c.summary),
-          el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: `btn btn-sm ${done ? 'btn-ghost' : 'btn-discord'}`, onclick: () => { openCourseId = c.id; courseSlide = 0; renderTraining(); reader.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); } }, done ? 'Review module' : 'Start lesson')));
-      }));
-
-      // Practical Drill tab ("Scout or Pass?" interactive side-to-side Case Slider)
-      $('#drill-status-pill').className = `pill ${drillDone ? 'approved' : 'learning'}`;
-      $('#drill-status-pill').textContent = drillDone ? 'Passed 4/4' : 'Not passed yet';
-      const df = $('#drill-form');
-      const dc = DRILL_CASES[drillIdx];
-      const pick = drillPicks[dc.id] || null;
-      const res = lastDrillResults && lastDrillResults[dc.id];
-      const answeredCount = DRILL_CASES.filter(x => !!drillPicks[x.id]).length;
-      const caseDots = el('div', { class: 'step-pills' }, ...DRILL_CASES.map((c, i) =>
-        el('button', {
-          type: 'button',
-          class: drillPicks[c.id] ? 'done-dot' : '',
-          'aria-current': i === drillIdx ? 'step' : null,
-          onclick: () => { drillIdx = i; drillExplainOpen = false; renderTraining(); },
-        }, `Case ${i + 1}${drillPicks[c.id] ? ` (${drillPicks[c.id]})` : ''}`)
-      ));
-      const choose = val => {
-        drillPicks[dc.id] = val;
-        lastDrillResults = null;
-        renderTraining();
-      };
-      df.replaceChildren(
-        caseDots,
-        buildQuizHelper(false),
-        el('article', { class: `drill-card${res ? (res.ok ? ' right' : ' wrong') : ''}` },
-          el('div', { class: 'sub-top' },
-            el('span', { class: 'eyebrow' }, `Case study ${drillIdx + 1} of ${DRILL_CASES.length}`),
-            el('span', { class: 'hint' }, dc.genre)),
-          el('h2', {}, dc.name),
-          el('p', { style: 'margin:0;font-weight:700' }, dc.stats),
-          el('p', { class: 'muted', style: 'margin:0' }, dc.notes),
-          el('div', { class: 'row-btns' },
-            el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { drillExplainOpen = !drillExplainOpen; renderTraining(); } }, drillExplainOpen ? 'Hide number breakdown' : 'Explain these numbers ?')),
-          drillExplainOpen ? el('div', { class: 'stat-explain' }, el('b', {}, 'How to read this game\'s numbers:'), el('ul', { style: 'margin:0;padding-left:18px' }, dc.breakdown.map(b => el('li', {}, b)))) : '',
-          el('div', { class: 'drill-choices' },
-            el('button', { type: 'button', class: `btn btn-ghost drill-pick${pick === 'scout' ? ' selected' : ''}`, onclick: () => choose('scout') }, 'Scout: Recommend for acquisition'),
-            el('button', { type: 'button', class: `btn btn-ghost drill-pick${pick === 'pass' ? ' selected' : ''}`, onclick: () => choose('pass') }, 'Pass: Reject / skip this game')),
-          res ? el('p', { class: `note${res.ok ? '' : ' err'}` }, `${res.ok ? 'Correct. ' : 'Wrong call. '}${dc.why}`) : '',
-          el('div', { class: 'slide-foot' },
-            el('div', { class: 'row-btns' },
-              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: drillIdx === 0, onclick: () => { drillIdx--; drillExplainOpen = false; renderTraining(); } }, 'Previous case'),
-              el('button', { type: 'button', class: 'btn btn-discord btn-sm', disabled: drillIdx >= DRILL_CASES.length - 1, onclick: () => { drillIdx++; drillExplainOpen = false; renderTraining(); } }, 'Next case')),
-            el('button', { type: 'submit', class: 'btn btn-ok btn-sm', disabled: answeredCount < DRILL_CASES.length },
-              answeredCount < DRILL_CASES.length ? `Answered ${answeredCount}/${DRILL_CASES.length} cases` : (drillDone ? 'Re-grade all 4 cases' : 'Grade my 4 decisions'))))
-      );
-      if (!df.dataset.bound) {
-        df.dataset.bound = '1';
-        df.addEventListener('submit', e => {
-          e.preventDefault();
-          const note = $('#drill-note');
-          const results = {};
-          let score = 0;
-          for (const item of DRILL_CASES) {
-            if (!drillPicks[item.id]) return say(note, 'Make a Scout or Pass decision on all 4 cases first.', true);
-            const ok = drillPicks[item.id] === item.answer;
-            if (ok) score++;
-            results[item.id] = { pick: drillPicks[item.id], ok };
-          }
-          lastDrillResults = results;
-          // Jump to the first missed case so they immediately see the explanation!
-          const firstMiss = DRILL_CASES.findIndex(item => !results[item.id].ok);
-          if (firstMiss >= 0) drillIdx = firstMiss;
-          renderTraining();
-          if (score < DRILL_CASES.length) {
-            return say(note, `You scored ${score}/${DRILL_CASES.length}. Check the feedback on the missed case(s) using ← / → and grade again until you hit 4/4.`, true);
-          }
-          busy($('button[type=submit]', df), async () => {
-            const ok = await run(sb.from('training_progress').upsert({
-              user_id: me.id, module_id: DRILL_ID, completed: true, quiz_score: score, quiz_total: DRILL_CASES.length,
-              completed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-            }, { onConflict: 'user_id,module_id' }), 'Case-Study Practical Drill passed (4/4)!');
-            if (ok) say(note, 'Passed 4/4! Gate 2 is cleared — move on to Gate 3 (Scouting Trials).');
-          });
-        });
-      }
-
-      // Trials tab: My submitted dossiers
-      $('#my-trials-count').textContent = `${passedTrials}/${REQUIRED_TRIALS} passed · ${myTrials.length} total`;
-      $('#my-trials').replaceChildren(...myTrials.map(t => el('article', { class: `sub ${t.status === 'passed' ? 'approved' : t.status === 'needs_work' ? 'rejected' : 'pending'}` },
-        el('div', { class: 'sub-top' }, pill(t.status, TRIAL_STATUS[t.status] || t.status), el('span', {}, ago(t.created_at))),
-        el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name)),
-        el('p', {}, `${t.genre} · ${fmt(t.ccu)} CCU · ${fmt(t.visits)} visits · eff ${eff(t).toFixed(2)}`),
-        el('p', { class: 'dossier-text' }, t.pitch),
-        t.feedback ? el('p', { class: 'notes' }, `Staff feedback (${nameOf(t.reviewed_by)}): ${t.feedback}`) : '')));
-      $('#my-trials-empty').hidden = myTrials.length > 0;
-
-      // Staff Grading & Trainee Certification Roster tab
+      // Staff: check trainees
       if (isStaff()) {
         const learners = team.filter(m => m.role === 'learning' && m.status === 'approved');
         $('#staff-trainees-empty').hidden = learners.length > 0;
         $('#staff-trainees').replaceChildren(...learners.map(m => {
-          const cDone = COURSES.filter(c => trainingProg.some(p => p.user_id === m.id && p.module_id === c.id && p.completed)).length;
-          const dDone = trainingProg.some(p => p.user_id === m.id && p.module_id === DRILL_ID && p.completed);
-          const tPass = trials.filter(t => t.user_id === m.id && t.status === 'passed').length;
-          const ready = cDone >= COURSES.length && dDone && tPass >= REQUIRED_TRIALS;
+          const check = passedCheck(m.id), tPass = passedGames(m.id), ready = check && tPass >= REQUIRED_TRIALS;
           return el('div', { class: 'tr', role: 'row' },
             el('span', { role: 'cell', class: 'person' }, avatar(m.username, m.discord_avatar), el('b', {}, m.username)),
             el('span', { role: 'cell', 'data-label': 'Discord' }, m.discord ? `${m.discord}${m.discord_id ? ' (linked)' : ''}` : '—'),
-            el('span', { role: 'cell', 'data-label': 'Courses' }, `${cDone} / ${COURSES.length}`),
-            el('span', { role: 'cell', 'data-label': 'Drill' }, pill(dDone ? 'approved' : 'pending', dDone ? '4/4' : 'Pending')),
-            el('span', { role: 'cell', 'data-label': 'Trials' }, `${tPass} / ${REQUIRED_TRIALS}`),
-            el('span', { role: 'cell', 'data-label': 'Readiness' }, pill(ready ? 'approved' : 'learning', ready ? 'Ready for Scout' : 'In training')));
+            el('span', { role: 'cell', 'data-label': 'Quick check' }, pill(check ? 'approved' : 'pending', check ? 'Passed' : 'Not yet')),
+            el('span', { role: 'cell', 'data-label': 'Games passed' }, `${tPass} of ${REQUIRED_TRIALS}`),
+            el('span', { role: 'cell', 'data-label': 'Status' }, pill(ready ? 'approved' : 'learning', ready ? 'Ready for Scout' : 'Learning')));
         }));
 
         const shownTrials = trials.filter(t => staffTrialFilter === 'all' || t.status === staffTrialFilter);
         $('#staff-trials').replaceChildren(...shownTrials.map(t => {
-          const fb = el('textarea', { rows: 2, maxlength: 800, placeholder: 'Grading feedback for trainee (mention thesis strength, socials, or red flags)' }, t.feedback || '');
-          const grade = status => run(sb.from('trial_submissions').update({ status, feedback: fb.value.trim() || null }).eq('id', t.id), status === 'passed' ? 'Trial marked Passed' : 'Requested revision from trainee.');
+          const fb = el('textarea', { rows: 2, maxlength: 800, placeholder: 'Tell them why (optional)' }, t.feedback || '');
+          const grade = status => run(sb.from('trial_submissions').update({ status, feedback: fb.value.trim() || null }).eq('id', t.id), status === 'passed' ? 'Game passed' : 'Sent back');
           return el('article', { class: `sub ${t.status === 'passed' ? 'approved' : t.status === 'needs_work' ? 'rejected' : 'pending'}` },
             el('div', { class: 'sub-top' }, pill(t.status, TRIAL_STATUS[t.status] || t.status), el('span', {}, `by ${nameOf(t.user_id)} · ${ago(t.created_at)}`)),
             el('h3', {}, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name)),
@@ -1973,9 +1444,9 @@
             el('p', { class: 'dossier-text' }, t.pitch),
             fb,
             el('div', { class: 'row-btns' },
-              el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => grade('passed') }, 'Pass trial'),
-              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => grade('needs_work') }, 'Request revision'),
-              el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => promoteTrialToLive(t)) }, 'Promote to live')));
+              el('button', { type: 'button', class: 'btn btn-ok btn-sm', onclick: () => grade('passed') }, 'Pass'),
+              el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => grade('needs_work') }, 'Send back'),
+              el('button', { type: 'button', class: 'btn btn-red btn-sm', onclick: e => busy(e.currentTarget, () => promoteTrialToLive(t)) }, 'Add to review queue')));
         }));
         $('#staff-trials-empty').hidden = shownTrials.length > 0;
       }

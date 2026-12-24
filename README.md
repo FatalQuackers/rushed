@@ -19,7 +19,7 @@ Roles: Founder, Co-Founder, Management, Scout Lead, Scout, Learning.
 - **Owners** (Founder, Co-Founder) verify sign-ups, change roles, pause access and edit the Discord settings. Only the Founder can give or take away owner roles.
 - **Staff** (owners, Management, Scout Lead) review submitted games and grade scouting trials.
 - **Scouts** submit games, update stats, track outreach and use the watchlist.
-- **Learning** gets view-only scouting access plus **Training & Trials** (interactive courses, quizzes, and practice trial picks graded by staff).
+- **Learning** gets view-only scouting access plus **Scout academy** (a short guide, 5 questions and 3 practice games checked by staff). The scout cut shown there is `SCOUT_CUT` in `src/dashboard/app.js`.
 
 ### Discord sign-in & automatic server role sync
 
