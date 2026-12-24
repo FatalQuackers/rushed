@@ -1628,7 +1628,7 @@
       e.preventDefault();
       const msg = $('#trial-note');
       const v = k => tf[k].value.trim();
-      const id = placeId(v('Link'));
+      const id = placeId(v('link'));
       if (!id) return say(msg, 'Paste a valid Roblox game link or Place ID.', true);
       if (!v('name') || !v('genre')) return say(msg, 'Fill in the game name and genre.', true);
       if (v('ccu') === '' || v('visits') === '' || Number(v('ccu')) < 0 || Number(v('visits')) < 0) return say(msg, 'Enter current CCU and total visits.', true);
@@ -2018,7 +2018,7 @@
     });
     const readGameForm = (f, msg) => {
       const v = k => (f[k] ? f[k].value.trim() : '');
-      const id = placeId(v('Link'));
+      const id = placeId(v('link'));
       if (!id) { say(msg, 'Paste a Roblox game link (roblox.com/games/…) or the place ID.', true); return null; }
       if (!v('name')) { say(msg, 'Add the game\'s name.', true); return null; }
       if (!v('genre')) { say(msg, 'Pick a genre.', true); return null; }
@@ -3736,7 +3736,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
     const starBtnDlg = g => { const b = starBtn(g); b.addEventListener('click', () => setTimeout(reopen, 400)); return b; };
 
     function showEdit(g) {
-      const fields = [['name', 'Game name', 'text'], ['Link', 'Roblox link or place ID', 'text'], ['genre', 'Genre', 'genre'], ['ccu', 'CCU', 'number'], ['visits', 'Visits', 'number'],
+      const fields = [['name', 'Game name', 'text'], ['link', 'Roblox link or place ID', 'text'], ['genre', 'Genre', 'genre'], ['ccu', 'CCU', 'number'], ['visits', 'Visits', 'number'],
         ['discord_url', 'Discord invite', 'url'], ['x_url', 'X / Twitter', 'url'], ['avg_playtime_min', 'Avg playtime (min)', 'number'], ['d1_retention', 'Day-1 retention (%)', 'number'], ['est_monthly_robux', 'Est. monthly Robux', 'number']];
       const f = el('form', { class: 'form', novalidate: true });
       const grid = el('div', { class: 'form-grid' });
@@ -3874,7 +3874,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
         !st ? '' : !st.cx_enabled ? 'CreatorExchange auto-read is off'
           : st.blocked_until && new Date(st.blocked_until) > new Date() ? `CreatorExchange paused until ${new Date(st.blocked_until).toLocaleString()}`
           : `CreatorExchange auto-read on${st.last_ok ? ` · last answer ${ago(st.last_ok)}` : ''}`,
-        st && isIncomeEditor() ? el('button', { type: 'button', class: 'Link', style: 'margin-left:6px;background:none;border:0;padding:0;cursor:pointer;color:var(--purple);font:inherit',
+        st && isIncomeEditor() ? el('button', { type: 'button', class: 'link', style: 'margin-left:6px;background:none;border:0;padding:0;cursor:pointer;color:var(--purple);font:inherit',
           onclick: () => incRun(sb.from('income_settings').update({ cx_enabled: !st.cx_enabled }).eq('id', true), st.cx_enabled ? 'Automatic reading turned off.' : 'Automatic reading turned on.') }, st.cx_enabled ? 'turn off' : 'turn on') : '');
 
       paintIncomeCharts(y);
