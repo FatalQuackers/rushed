@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '67'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '68'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -584,18 +584,26 @@ async function loadPartners() {
   }
 }
 
+// A moving strip of logos. Two identical halves slide left, so the loop has no visible seam.
 function renderPartnersHtml(partners) {
   if (!partners.length) return '';
-  return `<section class="rsec wrap" aria-labelledby="partners-title">
-  <h2 id="partners-title" class="partners-title">Trusted partners</h2>
-  <ul class="partners">
-${partners.map(p => {
-    const inner = `<img src="${esc(p.logo)}" alt="" loading="lazy"><span>${esc(p.name)}</span>`;
-    return /^https:\/\//.test(p.url || '')
-      ? `    <li><a class="partner" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${inner}</a></li>`
-      : `    <li><div class="partner">${inner}</div></li>`;
-  }).join('\n')}
-  </ul>
+  const perHalf = Math.ceil(10 / partners.length) * partners.length; // enough tiles to fill wide screens
+  const tile = (p, copy) => {
+    const img = `<img src="${esc(p.logo)}" alt="${copy ? '' : esc(p.name)}">`;
+    const attrs = `class="partner" title="${esc(p.name)}"`;
+    const inner = /^https:\/\//.test(p.url || '')
+      ? `<a ${attrs} href="${esc(p.url)}" target="_blank" rel="noopener noreferrer"${copy ? ' tabindex="-1"' : ''}>${img}</a>`
+      : `<div ${attrs}>${img}</div>`;
+    return `<li${copy ? ' class="partner-copy" aria-hidden="true"' : ''}>${inner}</li>`;
+  };
+  const tiles = Array.from({ length: perHalf * 2 }, (_, n) => tile(partners[n % partners.length], n >= partners.length));
+  return `<section class="partners-strip" aria-labelledby="partners-title">
+  <h2 id="partners-title" class="partners-title"><span>Trusted partners</span></h2>
+  <div class="partners-window">
+    <ul class="partners" style="animation-duration:${perHalf * 4}s">
+      ${tiles.join('\n      ')}
+    </ul>
+  </div>
 </section>`;
 }
 
