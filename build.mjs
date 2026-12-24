@@ -77,7 +77,10 @@ const EXTRA_GAMES = [
   },
 ];
 
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Braces are escaped too, so text from Roblox can never look like a {{marker}} to the page filler.
+const esc = s => String(s ?? '').replace(/[&<>"'{}]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '{': '&#123;', '}': '&#125;' }[c]));
+const jsonLd = data => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c').replace(/\{\{/g, '\\u007b\\u007b')}</script>`;
+const oneLine = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const fmt = n => {
   const v = Number(n) || 0, a = Math.abs(v);
   if (a >= 1e9) return (v / 1e9).toFixed(1) + 'B';
@@ -201,6 +204,7 @@ async function loadGames(uids, branchName, branchUrl, branchId = null) {
         universeId: uid,
         placeId: String(d.rootPlaceId),
         name: d.name || 'Untitled',
+        description: d.description || '',
         genre: d.genre_l2 || d.genre_l1 || d.genre || 'Roblox',
         playing: Number(d.playing) || 0,
         visits: Number(d.visits) || 0,
@@ -449,6 +453,7 @@ function renderGameCard(g) {
       ${g.likePct != null ? `<span><b>${g.likePct}%</b> Likes</span>` : ''}
     </div>
     <a class="btn-outline" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">Play on Roblox</a>
+    ${g.placeId ? `<a class="text-link" href="{{root}}games/${esc(g.placeId)}/">About ${esc(g.name)}</a>` : ''}
   </div>
 </article>`;
 }
@@ -646,6 +651,65 @@ const supabaseClient = join(root, 'node_modules', '@supabase', 'supabase-js', 'd
 if (!existsSync(supabaseClient)) { console.error('Build failed: run npm ci first (Supabase client missing)'); process.exit(1); }
 mkdirSync(join(dist, 'dashboard', 'vendor'), { recursive: true });
 copyFileSync(supabaseClient, join(dist, 'dashboard', 'vendor', 'supabase.js'));
+
+// One page per game, so each game has its own text and address for search engines and AI tools.
+const uniqueGames = [...new Map([...branchesData.flatMap(x => x.games), ...extraGames].map(g => [g.universeId, g])).values()]
+  .filter(g => /^\d+$/.test(g.placeId));
+for (const g of uniqueGames) {
+  const pageUrl = `${SITE_URL}games/${g.placeId}/`;
+  const about = String(g.description || '').trim();
+  const summary = oneLine(about || `${g.name} is a Roblox game listed by RUSHED Studio.`).slice(0, 155);
+  const others = uniqueGames.filter(o => o.universeId !== g.universeId).slice(0, 8);
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <!-- @head title="${esc(oneLine(g.name))} | Roblox game | RUSHED Studio" desc="${esc(summary)}" -->
+  ${jsonLd({ '@context': 'https://schema.org', '@type': 'VideoGame', name: g.name, url: pageUrl, description: summary,
+    ...(g.thumbUrl ? { image: g.thumbUrl } : {}), gamePlatform: 'Roblox', sameAs: `https://www.roblox.com/games/${g.placeId}` })}
+</head>
+<body>
+  <!-- @header page="games" -->
+  <main id="main">
+    <section class="rpage-head wrap" aria-labelledby="page-title">
+      <p class="rcrumbs"><a href="../../">Home</a> / <a href="../">Games</a> / ${esc(g.name)}</p>
+      <h1 id="page-title">${esc(g.name)}</h1>
+      <p class="rpage-lead">A Roblox game listed by <a class="text-link" href="../../about/">RUSHED Studio</a>${g.branchId ? `, from our group <a class="text-link" href="../../branches/#branch-${esc(g.branchId)}">${esc(g.branchName)}</a>` : ''}.</p>
+      <p><a class="btn-solid" href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">Play on Roblox</a></p>
+    </section>
+    <section class="rsec wrap">
+      ${g.thumbUrl ? `<img src="${esc(g.thumbUrl)}" alt="${esc(g.name)} Roblox game thumbnail" width="768" height="432" style="max-width:100%;height:auto">` : ''}
+      ${about ? `<h2>About ${esc(g.name)}</h2>\n      <p style="white-space:pre-line">${esc(about)}</p>` : ''}
+    </section>
+    ${others.length ? `<section class="rsec wrap">
+      <h2>More games</h2>
+      <ul>
+${others.map(o => `        <li><a class="text-link" href="../${esc(o.placeId)}/">${esc(o.name)}</a></li>`).join('\n')}
+      </ul>
+    </section>` : ''}
+  </main>
+<!-- @footer -->
+</body>
+</html>`;
+  mkdirSync(join(dist, 'games', g.placeId), { recursive: true });
+  writeFileSync(join(dist, 'games', g.placeId, 'index.html'), renderPage(html, 2, join('games', g.placeId, 'index.html')));
+}
+
+// Plain-text summary of the site for AI tools (llms.txt).
+writeFileSync(join(dist, 'llms.txt'), `# RUSHED Studio
+
+> Roblox game studio that makes Roblox games and buys them from other developers. Run by SHARKDEV_ALT2 and FatalQuackers.
+
+## Pages
+- [About](${SITE_URL}about/): who we are and how we work
+- [Games](${SITE_URL}games/): public games with player counts and links
+- [Groups](${SITE_URL}branches/): our Roblox groups
+- [Team](${SITE_URL}team/): founders and how to join the scouts
+- [Sell your Roblox game](${SITE_URL}sell-your-roblox-game/): what we look for and what to send
+- [Contact](${SITE_URL}contact/)
+
+## Games
+${uniqueGames.map(g => `- [${oneLine(g.name).replace(/[\[\]]/g, '')}](${SITE_URL}games/${g.placeId}/)`).join('\n')}
+`);
 
 const pages = [];
 (function list(dir) {
