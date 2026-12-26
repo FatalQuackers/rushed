@@ -3273,6 +3273,15 @@ grant insert, update, delete on public.site_games to authenticated;`;
       return days.length ? Math.max(...days) : null;
     };
 
+    // Games are read at different times, so the newest day is often only filled in for some of them.
+    // This is the newest day that every recently read game has, so totals never mix full and partial days.
+    const completeDay = () => {
+      const days = incGames.map(g => latestDay(g.id)).filter(d => d != null);
+      if (!days.length) return null;
+      const newest = Math.max(...days);
+      return Math.min(...days.filter(d => d >= newest - 2)); // games silent for longer don't hold the rest back
+    };
+
     async function loadIncome() {
       if (incLoading) return incLoading;
       incLoading = (async () => {
@@ -3295,6 +3304,14 @@ grant insert, update, delete on public.site_games to authenticated;`;
       await incReload(okText);
       return true;
     };
+
+    // Refresh the income page every minute while it is open (not while a dialog or a field is in use).
+    setInterval(() => {
+      const view = $('#view-income');
+      if (!view || view.hidden || document.hidden || dlg.open || !isIncomeViewer()) return;
+      if (view.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+      incReload();
+    }, 60_000);
 
     async function renderIncome() {
       if (!isIncomeViewer()) return;
@@ -3335,10 +3352,11 @@ grant insert, update, delete on public.site_games to authenticated;`;
         if (conf.value != null) parts.push(`confirmed ${money(conf.value, 'ROBUX')} (${conf.covered}/${n})`);
         $('#' + id + '-sub').textContent = parts.join(' · ');
       };
-      const ld = latestDay();
+      const ld = completeDay();
       if (ld != null) { win('inc-d', ld, ld, 1); $('#inc-d-sub').textContent = `${new Date(dstr(ld) + 'T12:00:00Z').toLocaleDateString()} · ` + $('#inc-d-sub').textContent.replace(/ · 1\/1 day with data/, ''); }
       else { $('#inc-d').textContent = '—'; $('#inc-d-sub').textContent = 'no estimates yet'; }
-      win('inc-w', y - 6, y, 7); win('inc-m', y - 29, y, 30);
+      const wEnd = ld ?? y;
+      win('inc-w', wEnd - 6, wEnd, 7); win('inc-m', y - 29, y, 30);
 
       $('#inc-games-n').textContent = incGames.length;
       const st = incSettings;
@@ -3387,8 +3405,10 @@ grant insert, update, delete on public.site_games to authenticated;`;
     function paintIncomeCharts(y) {
       const days = Array.from({ length: 90 }, (_, i) => y - 89 + i);
       const daily = list => days.map(d => windowSum(list, d, d).value);
+      const full = completeDay() ?? y;
+      const estimated = daily(pick('estimated', 'ROBUX')).map((v, i) => (days[i] > full ? null : v));
       const robux = incChart('Robux per day', days.map(d => day(dstr(d) + 'T12:00:00Z')),
-        [{ name: 'Estimated', color: '#38BDF8', values: daily(pick('estimated', 'ROBUX')) }, { name: 'Confirmed', color: '#34D399', values: daily(pick('confirmed', 'ROBUX')) }],
+        [{ name: 'Estimated', color: '#38BDF8', values: estimated }, { name: 'Confirmed', color: '#34D399', values: daily(pick('confirmed', 'ROBUX')) }],
         'ROBUX', 'No Robux figures in the last 90 days yet.');
       // USD by month (last 12 months)
       const now = new Date(), months = [];
@@ -3648,7 +3668,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
             el('label', {}, 'Revenue paid to others first (%)', el('input', { name: 'rs', type: 'number', min: 0, max: 100, step: '0.01', value: g.revenue_share_pct })),
             el('label', { class: 'span-2' }, 'Share notes', el('input', { name: 'sn', maxlength: 300, value: g.share_note || '', placeholder: 'e.g. 20% to the original dev, RUSHED owns 60% of the rest' })),
             el('label', { class: 'span-2' }, 'CreatorExchange page', el('input', { name: 'cx', type: 'url', value: g.cx_url || '' }))),
-          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'auto', checked: g.cx_auto }), ' Read the estimate from CreatorExchange automatically (twice a day)'),
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'auto', checked: g.cx_auto }), ' Read the estimate from CreatorExchange automatically (about once an hour)'),
           el('p', { class: 'hint' }, 'RUSHED share = game total × (100% − revenue paid to others) × ownership. It applies to all of this game\'s figures that were entered as the game\'s total.'));
         const note = el('p', { class: 'note', role: 'status' });
         f.append(el('div', { class: 'row-btns' },

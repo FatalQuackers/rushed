@@ -1613,7 +1613,7 @@ begin
 end $$;
 revoke all on function public.income_cx_process() from public, anon, authenticated;
 
--- Runs every 15 minutes: read answers, then ask about up to 3 games not checked in 12 hours.
+-- Runs every minute: read answers, then ask about the 1 game checked longest ago (each game at most once an hour).
 create or replace function public.income_tick() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s income_settings; got int; gid bigint;
@@ -1623,8 +1623,8 @@ begin
   select * into s from income_settings where id;
   if s.cx_enabled and (s.blocked_until is null or s.blocked_until < now()) then
     for gid in select id from income_games
-                where cx_auto and cx_url is not null and (cx_checked_at is null or cx_checked_at < now() - interval '12 hours')
-                order by cx_checked_at nulls first limit 3 loop
+                where cx_auto and cx_url is not null and (cx_checked_at is null or cx_checked_at < now() - interval '1 hour')
+                order by cx_checked_at nulls first limit 1 loop
       perform income_cx_send(gid);
     end loop;
   end if;
@@ -1655,4 +1655,4 @@ revoke all on function public.income_cx_fetch(bigint) from public, anon;
 grant execute on function public.income_cx_fetch(bigint) to authenticated;
 
 do $$ begin perform cron.unschedule('rushed-income-cx'); exception when others then null; end $$;
-select cron.schedule('rushed-income-cx', '*/15 * * * *', 'select public.income_tick()');
+select cron.schedule('rushed-income-cx', '* * * * *', 'select public.income_tick()');
