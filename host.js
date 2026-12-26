@@ -173,6 +173,27 @@ async function readVersion() {
   version = await run('git', ['log', '-1', '--format=%h %s']).catch(() => null);
 }
 
+// Swap this helper for its new version without the host noticing (same process, new code)
+let reloadSelf = false;
+async function reload() {
+  const keep = wanted;
+  try {
+    await run(process.execPath, ['--check', 'host.js']);
+  } catch (err) {
+    log(`[Helper] The new helper has a mistake in it, so the old one keeps running: ${err.message}`);
+    return;
+  }
+  await stop();
+  wanted = keep;
+  await report().catch(() => {});
+  try {
+    process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], BASE_ENV);
+  } catch (err) {
+    log(`[Helper] Couldn't load the new helper (${err.message}). Restart the server on the host's site.`);
+    if (keep === 'running') start();
+  }
+}
+
 async function update() {
   if (!existsSync(join(ROOT, '.git'))) throw new Error("This host's copy isn't linked to GitHub. Update it on the host's site.");
   const before = await run('git', ['rev-parse', 'HEAD']);
@@ -182,9 +203,14 @@ async function update() {
   await readVersion();
   if (before === after) return 'Already up to date.';
   if (hash('package-lock.json') !== lock) await run('npm', ['install', '--omit=dev', '--no-audit', '--no-fund']);
+  const helperChanged = hash('host.js') !== self;
+  if (helperChanged && typeof process.execve === 'function') {
+    reloadSelf = true; // reloading restarts the bot too
+    return `Updated to ${version}, including the helper.`;
+  }
   if (wanted === 'running') await restart();
-  const note = hash('host.js') !== self ? " The helper changed too, so restart the server on the host's site to finish." : '';
-  return `Updated to ${version}.${note}`;
+  if (!helperChanged) return `Updated to ${version}.`;
+  return `Updated to ${version}. The helper changed too, so restart the server on the host's site to finish.`;
 }
 
 // ---------- Orders from the dashboard ----------
@@ -222,6 +248,10 @@ async function runOrders() {
     log(`[Helper] ${done.result}`);
     await report();
     await db(`bot_commands?id=eq.${o.id}`, { method: 'PATCH', body: { ...done, done_at: now() } });
+    if (reloadSelf) {
+      reloadSelf = false;
+      await reload();
+    }
   }
 }
 
