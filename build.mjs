@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '77'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '78'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -21,11 +21,14 @@ const SUPABASE_URL = (dashConfigText.match(/supabaseUrl\s*:\s*['"]([^'"]+)['"]/)
 const SUPABASE_ANON_KEY = (dashConfigText.match(/supabaseAnonKey\s*:\s*['"]([^'"]+)['"]/) || [])[1] || '';
 
 const FOUNDERS = [
-  { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'To have Fun!!', color: 'red',
-    bio: 'Co-runs RUSHED and leads To have Fun!!, one of our dev groups.', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
-  { username: 'FatalQuackers', robloxUsername: 'kianmeister', role: 'Founder', branch: 'Toaster Productionz', color: 'purple',
-    bio: 'Co-runs RUSHED and leads Toaster Productionz, the group behind Sunkun.', fallbackUrl: 'https://www.roblox.com/users/489642564/profile' },
+  { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'Rushed Interactive', color: 'red',
+    bio: 'Co-runs RUSHED.', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
+  { username: 'FatalQuackers', robloxUsername: 'kianmeister', role: 'Founder', branch: 'Rushed Interactive', color: 'purple',
+    bio: 'Co-runs RUSHED.', fallbackUrl: 'https://www.roblox.com/users/489642564/profile' },
 ];
+
+// Groups no longer shown on the site, even if the dashboard still lists them.
+const REMOVED_GROUPS = new Set(['35022311', '1054269862']);
 
 const BRANCH_CONFIG = [
   {
@@ -34,21 +37,6 @@ const BRANCH_CONFIG = [
     fallbackName: 'Rushed Interactive',
     fallbackOwner: 'RUSHED',
     fallbackDesc: 'The RUSHED group.',
-  },
-  {
-    id: '35022311',
-    url: 'https://www.roblox.com/communities/35022311/Toaster-Productionz#!/about',
-    fallbackName: 'Toaster Productionz',
-    fallbackOwner: 'FatalQuackers',
-    displayOwner: 'FatalQuackers',
-    fallbackDesc: 'One of the RUSHED dev groups.',
-  },
-  {
-    id: '1054269862',
-    url: 'https://www.roblox.com/communities/1054269862/To-have-Fun#!/about',
-    fallbackName: 'To have Fun!!',
-    fallbackOwner: 'SHARKDEV_ALT2',
-    fallbackDesc: 'One of the RUSHED dev groups.',
   },
   {
     id: '947307338',
@@ -339,7 +327,7 @@ async function loadBranchConfig() {
       { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
     );
     if (!Array.isArray(rows)) throw new Error('unexpected answer');
-    return rows.map(r => {
+    return rows.filter(r => !REMOVED_GROUPS.has(String(r.group_id))).map(r => {
       const id = String(r.group_id);
       const known = BRANCH_CONFIG.find(b => b.id === id) || {};
       const desc = (r.description || '').trim();
@@ -432,7 +420,7 @@ ${founders.map(f => {
     <div class="fcard-text">
       <span class="fcard-role">${esc(f.role)}</span>
       <h3>${esc(f.username)}</h3>
-      <p class="fcard-meta">Leads ${esc(f.branch)}</p>
+      <p class="fcard-meta">${esc(f.branch)}</p>
       ${f.bio ? `<p class="fcard-bio">${esc(f.bio)}</p>` : ''}
     </div>
     ${pic ? `<img class="fcard-pose${f.bodyUrl ? '' : ' is-bust'}" src="${esc(pic)}" alt="${esc(f.username)}'s Roblox avatar" loading="lazy" decoding="async">`

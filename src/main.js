@@ -569,11 +569,12 @@
     if (config.supabaseUrl && config.supabaseAnonKey) {
       try {
         const base = config.supabaseUrl.replace(/\/$/, '');
-        const rows = await fetchJson(
+        let rows = await fetchJson(
           `${base}/rest/v1/site_groups?select=group_id,name,owner,description,url,icon_url&order=created_at.asc`,
           { apikey: config.supabaseAnonKey, Authorization: `Bearer ${config.supabaseAnonKey}` }
         );
         if (Array.isArray(rows)) {
+          rows = rows.filter(r => !['35022311', '1054269862'].includes(String(r.group_id)));
           const remoteById = new Map(rows.map(r => [String(r.group_id), r]));
 
           // 1. Remove deleted groups + their games immediately.
