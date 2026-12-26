@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- @head title="Verify a Scout | RUSHED Studio" desc="Check whether someone messaging you about your Roblox game is really on the RUSHED Studio team." -->
+</head>
+<body>
+  <!-- @header page="contact" -->
+
+  <main id="main">
+    <section class="rpage-head wrap" aria-labelledby="page-title">
+      <p class="rcrumbs"><a href="../">Home</a> / Verify a scout</p>
+      <h1 id="page-title">Verify a scout</h1>
+      <p class="rpage-lead">Got a message about your game? Check that the sender is really on the RUSHED team.</p>
+    </section>
+
+    <section class="rsec wrap" aria-label="Scout check">
+      <form class="talk-form sell-form" id="verify-form">
+        <label>Their Discord username or user ID<input name="handle" required maxlength="40" autocomplete="off" spellcheck="false" placeholder="username or 17–20 digit ID"></label>
+        <div class="sell-actions"><button class="btn-solid" type="submit">Check</button></div>
+        <p id="verify-note" role="status"></p>
+        <p class="verify-hint">To get someone's user ID, turn on Developer Mode in Discord (Settings, Advanced), then right-click their name and choose Copy User ID.</p>
+        <p class="verify-hint">Compare it with their real profile, because display names can be copied. A match does not confirm a deal. Never share passwords, cookies or login codes. Unsure? <a class="text-link" href="https://discord.gg/xz2KCsZBz" target="_blank" rel="noopener">Ask us on Discord</a>.</p>
+      </form>
+    </section>
+  </main>
+
+<!-- @footer -->
+  <script src="../dashboard/config.js"></script>
+  <script>
+    (function () {
+      var form = document.getElementById('verify-form'), note = document.getElementById('verify-note'), cfg = window.RUSHED_DASH || {};
+      var roles = { founder: 'Founder', co_founder: 'Co-Founder', management: 'Management', scout_lead: 'Scout Lead', scout: 'Scout' };
+      form.addEventListener('input', function () { note.textContent = ''; note.className = ''; });
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var handle = form.elements.handle.value.trim(), button = form.querySelector('button');
+        button.disabled = true; note.className = ''; note.textContent = 'Checking…';
+        fetch(cfg.supabaseUrl + '/rest/v1/rpc/verify_scout', { method: 'POST',
+          headers: { apikey: cfg.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: handle }) })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+          .then(function (d) {
+            note.className = d.found ? 'verify-yes' : 'verify-no';
+            note.textContent = d.found ? '✓ Yes. ' + handle + ' is on the RUSHED team (' + (roles[d.role] || 'Team') + ').'
+              : '✗ No match for ' + handle + '. Do not trust the message until you have asked us on Discord.';
+          })
+          .catch(function () { note.textContent = 'The check is not working right now. Ask us on Discord before you reply to them.'; })
+          .then(function () { button.disabled = false; });
+      });
+    })();
+  </script>
+</body>
+</html>
