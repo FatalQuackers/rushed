@@ -23,7 +23,7 @@
   }
 
   // One entry per opened file: { path, sha, was, doc, crlf, gone }. sha is null for a new file.
-  let branch = 'bot', cm = null, open = null, turn = 0, saving = false;
+  let branch = 'bot', cm = null, open = null, turn = 0, saving = false, failed = false;
   const lists = { bot: null, main: null }, drafts = { bot: new Map(), main: new Map() };
   const changed = d => d.gone || d.sha === null || d.doc.getValue() !== d.was;
   const dirty = b => [...drafts[b].values()].filter(changed);
@@ -45,7 +45,8 @@
       b.addEventListener('click', () => show(f.path));
       out.push(el('li', {}, b));
     }
-    if (!out.length) out.push(el('li', { class: 'dir' }, lists[branch] ? 'No files match.' : 'Loading files…'));
+    if (failed && !lists[branch]) { const again = el('button', { type: 'button' }, 'Try again'); again.addEventListener('click', load); out.push(el('li', {}, again)); }
+    if (!all.size || !out.length) out.unshift(el('li', { class: 'dir' }, lists[branch] ? 'No files match.' : failed ? 'Files couldn\'t be loaded.' : 'Loading files…'));
     list.replaceChildren(...out);
     list.scrollTop = top;
     bar();
@@ -89,8 +90,8 @@
   }
   async function load() {
     const b = branch;
-    paint();
-    try { lists[b] = (await api({ action: 'list' })).files; } catch (e) { note(e.message, true); }
+    failed = false; paint();
+    try { lists[b] = (await api({ action: 'list' })).files; note(''); } catch (e) { failed = true; note(e.message, true); }
     if (b === branch) paint();
   }
 
