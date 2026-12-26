@@ -7,8 +7,17 @@ export const REPO = 'FatalQuackers/rushed';
 export const BRANCHES = ['bot', 'main'];
 // ---------- GitHub ----------
 export class Oops extends Error {}
+// Finds the key even if quotes, spaces or a "NAME=" were pasted along with it
+function savedKey() {
+  const raw = env('RUSHED_GITHUB_TOKEN');
+  if (!raw) return '';
+  const key = raw.replace(/\s+/g, '').match(/github_pat_\w+|gh[pousr]_\w+/)?.[0];
+  if (!key) throw new Oops(`What's saved as RUSHED_GITHUB_TOKEN isn't a GitHub key. Keys start with github_pat_, so something else was pasted (${raw.length} characters). Copy the key again with GitHub's copy button and save it over this one.`);
+  if (key.startsWith('github_pat_') && key.length < 80) throw new Oops(`Only part of the GitHub key was saved (${key.length} characters, it should be about 93). Copy it again with GitHub's copy button and save it over this one.`);
+  return key;
+}
 export async function gh(path: string, method = 'GET', body?: unknown) {
-  const tok = env('RUSHED_GITHUB_TOKEN');
+  const tok = savedKey();
   if (!tok && method !== 'GET') throw new Oops('Code editing is not switched on yet. A Founder needs to add RUSHED_GITHUB_TOKEN to the Supabase Edge Function secrets.');
   const res = await fetch(`https://api.github.com/repos/${REPO}/${path}`, {
     method,
@@ -17,7 +26,7 @@ export async function gh(path: string, method = 'GET', body?: unknown) {
   });
   if (res.ok) return res.json();
   const msg = (await res.json().catch(() => ({}))).message || '';
-  if (res.status === 401) throw new Oops('GitHub refused the saved RUSHED_GITHUB_TOKEN. It may have expired. A Founder needs to make a new one.');
+  if (res.status === 401) throw new Oops('GitHub no longer accepts the saved RUSHED_GITHUB_TOKEN. The key was probably regenerated, deleted or has expired after it was saved. Save the newest one in Supabase.');
   if (res.status === 403 || res.status === 429) throw new Oops(tok ? `GitHub refused that: ${msg}` : 'GitHub is limiting requests because no RUSHED_GITHUB_TOKEN is saved yet. Try later, or add the token.');
   if (res.status === 404) throw new Oops('Not found on GitHub. Check the path and branch.');
   if (res.status === 422 || res.status === 409) throw new Oops('Someone else changed the code at the same moment. Read the file again and retry.');
