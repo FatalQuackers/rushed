@@ -68,6 +68,8 @@ button { cursor: pointer; }
 .can { display: grid; gap: 6px; padding-left: 20px; }
 #ask { display: grid; gap: 16px; } #ask p { color: var(--soft); font-size: 14px; }
 .gate .yes { min-height: 46px; border: 0; border-radius: 4px; background: #2563EB; color: #fff; font-weight: 600; } .gate .yes:disabled { opacity: .6; }
+#mcp-new { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.gate .sure { display: flex; gap: 10px; align-items: flex-start; color: var(--yellow); } .gate .sure input { width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; flex: none; }
 .info .who { border-bottom: 0; justify-items: start; } .who b { color: var(--text); }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 11px 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--bar); }
 .toast.err { color: var(--red); }

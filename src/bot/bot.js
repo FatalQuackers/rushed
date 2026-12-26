@@ -136,12 +136,29 @@
   $('#jump').addEventListener('click', () => { box.scrollTop = box.scrollHeight; });
   document.addEventListener('visibilitychange', pollBot);
 
-  /* ---------- Claude connector ---------- */
+  /* ---------- AI apps (MCP) ---------- */
   $('#mcp-url').textContent = `${CFG.supabaseUrl}/functions/v1/bot-mcp`;
   $('#mcp-copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('#mcp-url').textContent); toast('Address copied.'); } catch { toast('Couldn\'t copy. Select the address and copy it instead.', true); }
   });
-  async function paintClaude() {
+  $('#mcp-key').addEventListener('click', e => {
+    const name = prompt('Which app is this key for?');
+    if (!name?.trim()) return;
+    busy(e.currentTarget, async () => {
+      const { data: { session } } = await sb.auth.getSession();
+      const res = await fetch(`${CFG.supabaseUrl}/functions/v1/bot-mcp/key`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.supabaseAnonKey, Authorization: `Bearer ${session?.access_token}` }, body: JSON.stringify({ name }) }).catch(() => null);
+      const out = await res?.json().catch(() => null);
+      if (!res?.ok) return toast(out?.error_description || 'The key couldn\'t be made. Try again.', true);
+      $('#mcp-header').textContent = `Authorization: Bearer ${out.key}`;
+      $('#mcp-new').hidden = false;
+      await paintApps();
+    });
+  });
+  $('#mcp-key-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#mcp-header').textContent); toast('Header copied.'); } catch { toast('Couldn\'t copy. Select the header and copy it instead.', true); }
+  });
+  $('#mcp-key-done').addEventListener('click', () => { $('#mcp-header').textContent = ''; $('#mcp-new').hidden = true; });
+  async function paintApps() {
     const { data, error } = await sb.from('mcp_grants').select('id,client_name,created_at,last_used_at,profiles(username)').order('created_at', { ascending: false }).limit(20);
     $('#mcp-list').replaceChildren(...(error ? [el('li', {}, 'Connections couldn\'t be loaded.')] : data.map(g => {
       const off = el('button', { type: 'button', class: 'link' }, 'Disconnect');
@@ -150,7 +167,7 @@
         busy(off, async () => {
           const { error: e } = await sb.from('mcp_grants').delete().eq('id', g.id);
           if (e) toast(friendly(e), true); else toast('Disconnected.');
-          await paintClaude();
+          await paintApps();
         });
       });
       return el('li', {}, el('b', {}, `${g.client_name}, ${g.profiles?.username || 'Founder'}`), ' ', el('time', {}, g.last_used_at ? `used ${ago(g.last_used_at)}` : 'not used yet'), el('br'), off);
@@ -192,13 +209,13 @@
     if (error) $('#gate-text').textContent = 'Your account couldn\'t be checked.';
     bhShow($('#gate-err'), error ? friendly(error) : '', true);
     if (ok) {
-      // Someone came here from Claude to sign in, so send them on to the approval page
+      // Someone came here from an AI app to sign in, so send them on to the approval page
       try {
         const c = JSON.parse(sessionStorage.getItem('rushed-connect') || 'null');
         sessionStorage.removeItem('rushed-connect');
         if (c && Date.now() - c.t < 15 * 60e3 && c.q.startsWith('?')) return location.replace(`connect/${c.q}`);
       } catch {}
-      $('#me').textContent = me.username; pollBot(); paintClaude();
+      $('#me').textContent = me.username; pollBot(); paintApps();
     } else clearTimeout(bhTimer);
   }
   open();

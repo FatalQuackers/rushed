@@ -1299,7 +1299,7 @@ grant select, update (host_login_at) on public.bot_host to authenticated;
 grant select, insert (action) on public.bot_commands to authenticated;
 grant select, insert, update, delete on public.bot_host, public.bot_commands to service_role;
 
--- ---------- Claude connector for the bot site (supabase/functions/bot-mcp) ----------
+-- ---------- AI app connections for the bot site (supabase/functions/bot-mcp) ----------
 -- One row per approved connection. Deleting it disconnects that Claude straight away.
 create table if not exists public.mcp_grants (
   id           uuid primary key default gen_random_uuid(),

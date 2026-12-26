@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B1220">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>RUSHED bot code</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="../../mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../vendor/codemirror.css?v={{v}}">
+  <link rel="stylesheet" href="../bot.css?v={{v}}">
+  <link rel="stylesheet" href="code.css?v={{v}}">
+</head>
+<body>
+  <main class="gate" id="gate"><h1>RUSHED bot code</h1><p id="gate-text">Checking your account…</p><a class="link" href="../">Back to the bot</a></main>
+  <div class="ed" id="ed" hidden>
+    <header class="ed-top">
+      <a class="link" href="../">Back to the bot</a>
+      <div class="ed-branch" role="group" aria-label="Which code">
+        <button type="button" data-branch="bot" aria-pressed="true">Bot</button>
+        <button type="button" data-branch="main" aria-pressed="false">Website</button>
+      </div>
+      <button type="button" class="ed-files-btn" id="files-btn" aria-expanded="false" aria-controls="side">Files</button>
+    </header>
+    <div class="ed-body">
+      <nav class="ed-side" id="side" aria-label="Files">
+        <div class="ed-find"><input type="search" id="filter" placeholder="Find a file" aria-label="Find a file" autocomplete="off"><button type="button" class="link" id="new">New file</button></div>
+        <ul id="files"></ul>
+      </nav>
+      <section class="ed-main" aria-label="Editor">
+        <div class="ed-file"><b id="path">No file open</b><span id="flag"></span>
+          <button type="button" class="link" id="find" hidden>Find</button>
+          <button type="button" class="link" id="revert" hidden>Undo my changes</button>
+          <button type="button" class="link del" id="del" hidden>Delete file</button>
+        </div>
+        <div class="ed-code" id="code"><p id="empty">Pick a file to start editing.</p></div>
+      </section>
+    </div>
+    <form class="ed-save" id="save">
+      <p id="changed" role="status">No changes yet.</p>
+      <input id="msg" maxlength="200" placeholder="What did you change?" aria-label="What did you change?" autocomplete="off">
+      <button type="submit" id="save-btn" disabled>Save</button>
+      <button type="button" class="go" id="save-go" disabled>Save and update bot</button>
+    </form>
+    <p class="msg" id="note" role="status" hidden></p>
+  </div>
+  <script src="../../dashboard/config.js?v={{v}}"></script>
+  <script src="../../dashboard/vendor/supabase.js?v={{v}}"></script>
+  <script src="../vendor/codemirror.js?v={{v}}"></script>
+  <script src="code.js?v={{v}}"></script>
+</body>
+</html>

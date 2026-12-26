@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '88'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '89'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -646,6 +646,14 @@ const supabaseClient = join(root, 'node_modules', '@supabase', 'supabase-js', 'd
 if (!existsSync(supabaseClient)) { console.error('Build failed: run npm ci first (Supabase client missing)'); process.exit(1); }
 mkdirSync(join(dist, 'dashboard', 'vendor'), { recursive: true });
 copyFileSync(supabaseClient, join(dist, 'dashboard', 'vendor', 'supabase.js'));
+
+// The code editor on the bot site (CodeMirror 5), joined into one file
+const cmDir = join(root, 'node_modules', 'codemirror');
+const cmFiles = ['lib/codemirror', 'mode/javascript/javascript', 'mode/css/css', 'mode/xml/xml', 'mode/htmlmixed/htmlmixed', 'mode/markdown/markdown', 'mode/sql/sql', 'mode/yaml/yaml',
+  'addon/dialog/dialog', 'addon/search/searchcursor', 'addon/search/search', 'addon/search/jump-to-line', 'addon/edit/matchbrackets', 'addon/edit/closebrackets', 'addon/selection/active-line', 'addon/comment/comment'];
+mkdirSync(join(dist, 'bot', 'vendor'), { recursive: true });
+writeFileSync(join(dist, 'bot', 'vendor', 'codemirror.js'), cmFiles.map(f => readFileSync(join(cmDir, `${f}.js`), 'utf8')).join('\n;\n'));
+writeFileSync(join(dist, 'bot', 'vendor', 'codemirror.css'), ['lib/codemirror.css', 'addon/dialog/dialog.css'].map(f => readFileSync(join(cmDir, f), 'utf8')).join('\n'));
 
 // One page per game, so each game has its own text and address for search engines and AI tools.
 const uniqueGames = [...new Map([...branchesData.flatMap(x => x.games), ...extraGames].map(g => [g.universeId, g])).values()]

@@ -60,13 +60,14 @@
         <section>
           <h2>Code</h2>
           <p id="version"></p>
-          <p><a class="link" href="https://github.com/FatalQuackers/rushed/commits/bot" target="_blank" rel="noopener noreferrer">See changes on GitHub</a></p>
+          <p class="pair"><a class="link" href="code/">Edit the code</a><a class="link" href="https://github.com/FatalQuackers/rushed/commits/bot" target="_blank" rel="noopener noreferrer">See changes on GitHub</a></p>
         </section>
         <section>
-          <h2>Claude</h2>
-          <p>Add this as a custom connector in Claude to run the bot and edit its code.</p>
+          <h2>AI apps</h2>
+          <p>Add this address as an MCP server in Claude, ChatGPT, Cursor, VS Code or any other MCP app to run the bot and edit its code.</p>
           <p class="url" id="mcp-url"></p>
-          <p class="pair"><button type="button" class="link" id="mcp-copy">Copy address</button><a class="link" href="https://claude.ai/settings/connectors" target="_blank" rel="noopener noreferrer">Open Claude connectors</a></p>
+          <p class="pair"><button type="button" class="link" id="mcp-copy">Copy address</button><button type="button" class="link" id="mcp-key">Make a key</button></p>
+          <div id="mcp-new" hidden><p>Your app needs this only if it can't sign in by itself. Add it as a header, and copy it now because it won't be shown again:</p><p class="url" id="mcp-header"></p><p class="pair"><button type="button" class="link" id="mcp-key-copy">Copy header</button><button type="button" class="link" id="mcp-key-done">Done</button></p></div>
           <ul id="mcp-list"></ul>
         </section>
         <section>
