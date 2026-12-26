@@ -1252,6 +1252,53 @@ create policy "founders manage bot msgs" on public.discord_bot_messages
 revoke all on public.discord_bot_messages from anon, authenticated;
 grant select, insert, delete on public.discord_bot_messages to authenticated;
 
+-- ---------- Founder-only Bot control (Dashboard -> Bot control) ----------
+-- bot_host is written by the bot's helper (host.js). Founders can read it and
+-- save the date they last logged in to the host. bot_commands holds button presses.
+create table if not exists public.bot_host (
+  id            text primary key,
+  state         text not null default 'offline',
+  wanted        text not null default 'running',
+  started_at    timestamptz,
+  crashes       integer not null default 0,
+  version       text,
+  logs          text not null default '',
+  last_seen     timestamptz,
+  host_login_at timestamptz
+);
+insert into public.bot_host (id) values ('rushed') on conflict (id) do nothing;
+
+create table if not exists public.bot_commands (
+  id           bigint generated always as identity primary key,
+  action       text not null check (action in ('start','stop','restart','update')),
+  status       text not null default 'pending' check (status in ('pending','running','done','error')),
+  result       text,
+  requested_by uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at   timestamptz not null default now(),
+  done_at      timestamptz
+);
+create index if not exists bot_commands_pending_idx on public.bot_commands (status, id);
+
+alter table public.bot_host enable row level security;
+alter table public.bot_commands enable row level security;
+drop policy if exists "founders read bot host" on public.bot_host;
+drop policy if exists "founders save host login" on public.bot_host;
+drop policy if exists "founders read bot commands" on public.bot_commands;
+drop policy if exists "founders press bot buttons" on public.bot_commands;
+create policy "founders read bot host" on public.bot_host
+  for select to authenticated using (public.is_founder());
+create policy "founders save host login" on public.bot_host
+  for update to authenticated using (public.is_founder()) with check (public.is_founder());
+create policy "founders read bot commands" on public.bot_commands
+  for select to authenticated using (public.is_founder());
+create policy "founders press bot buttons" on public.bot_commands
+  for insert to authenticated with check (public.is_founder());
+
+revoke all on public.bot_host, public.bot_commands from anon, authenticated;
+grant select, update (host_login_at) on public.bot_host to authenticated;
+grant select, insert (action) on public.bot_commands to authenticated;
+grant select, insert, update, delete on public.bot_host, public.bot_commands to service_role;
+
 -- ---------- Founder-only Website Games (public read, founder write) ------
 create table if not exists public.site_games (
   id          bigint generated always as identity primary key,

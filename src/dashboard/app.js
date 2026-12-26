@@ -449,7 +449,7 @@
     /* ---------- navigation ---------- */
     const views = $$('.view').map(v => v.id.replace('view-', ''));
     const allowed = v => views.includes(v)
-      && !((v === 'messenger' || v === 'site-games') && !isFounder())
+      && !((v === 'messenger' || v === 'site-games' || v === 'bot') && !isFounder())
       && !(v === 'settings' && !isOwner())
       && !(v === 'income' && !isIncomeViewer())
       && !((v === 'activity' || v === 'tickets') && !isStaff())
@@ -461,6 +461,7 @@
       $$('.view').forEach(n => { n.hidden = n.id !== `view-${v}`; });
       $$('[data-view]').forEach(a => { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
       $('#main').scrollTo?.(0, 0); window.scrollTo(0, 0);
+      if (v === 'bot') pollBot();
     }
     window.addEventListener('hashchange', () => { setMenu(false); go(); });
 
@@ -507,7 +508,7 @@
       const openTicketsCount = dTickets.filter(t => t.status === 'open').length + dFormSubs.filter(s => s.status === 'pending').length;
       const bTkt = $('#badge-tickets');
       if (bTkt) { bTkt.textContent = openTicketsCount; bTkt.hidden = !(isStaff() && openTicketsCount); }
-      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderSiteGames(); renderSiteGroups(); renderActivity(); renderAccount(); renderIncome();
+      renderOverview(); initTools(); renderTraining(); renderGems(); renderSuggest(); renderSubs(); renderOutreach(); renderLeader(); renderTeam(); renderTicketsAndForms(); renderMessenger(); renderBot(); renderSiteGames(); renderSiteGroups(); renderActivity(); renderAccount(); renderIncome();
       if (isOwner()) renderSettings();
     }
 
@@ -1841,6 +1842,85 @@
             el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => decide('denied') }, 'Deny')));
       }));
       $('#fsub-empty').hidden = shownSubs.length > 0;
+    }
+
+    /* ---------- Founder-only Bot control (talks to host.js on the bot's host) ---------- */
+    let bhTimer = null, bhBound = false, bhHost = null, bhWaiting = null;
+    const BH_NAMES = { start: 'Start', stop: 'Stop', restart: 'Restart', update: 'Update' };
+    const bhVisible = () => isFounder() && !appView.hidden && !$('#view-bot').hidden && document.visibilityState === 'visible';
+    async function pollBot() {
+      clearTimeout(bhTimer);
+      if (!bhVisible()) return;
+      const [h, c] = await Promise.all([
+        sb.from('bot_host').select('*').eq('id', 'rushed').maybeSingle(),
+        sb.from('bot_commands').select('id,action,status,result,created_at').order('id', { ascending: false }).limit(8),
+      ]);
+      if (h.error || c.error) paintBot(null, [], (h.error || c.error));
+      else paintBot(h.data, c.data || [], null);
+      clearTimeout(bhTimer);
+      if (bhVisible()) bhTimer = setTimeout(pollBot, 4000);
+    }
+    function paintBot(h, cmds, err) {
+      bhHost = h;
+      const linked = !!h?.last_seen && h.state !== 'offline' && Date.now() - new Date(h.last_seen).getTime() < 75e3;
+      const on = linked && h.state === 'running';
+      const dot = $('#bh-dot');
+      dot.classList.toggle('on', on);
+      dot.textContent = !linked ? 'Not connected' : on ? 'Online' : h.state === 'crashed' ? 'Crashed, retrying' : 'Stopped';
+      const schema = err && /bot_host|bot_commands|schema cache|does not exist/i.test(err.message || '');
+      $('#bh-text').textContent = err
+        ? (schema ? 'The Bot control tables aren\'t in Supabase yet. Run the latest supabase/setup.sql in the SQL Editor.' : friendly(err))
+        : !h?.last_seen ? 'The helper hasn\'t connected yet. Set the main file to host.js on the bot\'s host.'
+        : !linked ? 'The host\'s server is off or can\'t be reached. Start it on the host\'s site.'
+        : on ? (h.crashes ? `Running. It has crashed ${h.crashes} time${h.crashes === 1 ? '' : 's'} recently, so check the logs.` : 'Running normally.')
+        : h.state === 'crashed' ? 'The bot crashed and will start again by itself.' : 'The bot is stopped. Press Start to turn it on.';
+      $('#bh-up').textContent = on && h.started_at ? `Started ${ago(h.started_at)}` : '';
+      $('#bh-version').textContent = h?.version ? `Version: ${h.version}` : '';
+      $('#bh-seen').textContent = h?.last_seen ? `Updated ${ago(h.last_seen)}` : '';
+      const active = cmds.find(x => ['pending', 'running'].includes(x.status) && Date.now() - new Date(x.created_at).getTime() < 5 * 60e3);
+      $$('[data-bot]').forEach(b => {
+        const a = b.dataset.bot;
+        b.disabled = !linked || !!active || (a === 'start' && on) || (a === 'stop' && h.state === 'stopped');
+      });
+      if (bhWaiting) {
+        const mine = cmds.find(x => x.id === bhWaiting);
+        if (mine && ['done', 'error'].includes(mine.status)) { say($('#bh-note'), mine.result, mine.status === 'error'); bhWaiting = null; }
+      }
+      const left = h?.host_login_at ? Math.ceil(14 - (Date.now() - new Date(h.host_login_at).getTime()) / 864e5) : null;
+      const login = $('#bh-login');
+      login.textContent = left == null ? 'Wispbyte needs you to log in once every 14 days, or it stops the bot. Press the button after you log in and this will count down.'
+        : left > 0 ? `Log in to Wispbyte within ${left} day${left === 1 ? '' : 's'} to keep the bot online.` : 'Your Wispbyte login is due now. Log in, then press the button.';
+      login.classList.toggle('bot-due', left != null && left <= 3);
+      const pre = $('#bh-logs'), text = h?.logs || 'No logs yet.';
+      if (pre.textContent !== text) {
+        const stick = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+        pre.textContent = text;
+        if (stick) pre.scrollTop = pre.scrollHeight;
+      }
+      $('#bh-cmds').replaceChildren(...(cmds.length ? cmds.map(x => el('li', {}, el('b', {}, BH_NAMES[x.action] || x.action),
+        el('span', { class: x.status === 'error' ? 'bad' : '' }, x.result || (x.status === 'running' ? 'Working…' : 'Waiting for the helper…')), el('span', {}, ago(x.created_at)))) : [el('li', {}, el('span', {}, 'No buttons pressed yet.'))]));
+    }
+    function renderBot() {
+      if (!isFounder()) return;
+      if (!bhBound) {
+        bhBound = true;
+        $$('[data-bot]').forEach(b => b.addEventListener('click', () => {
+          const action = b.dataset.bot;
+          if (action === 'stop' && !confirm('Stop the bot? Tickets, welcomes and commands won\'t work until you press Start.')) return;
+          busy(b, async () => {
+            const { data, error } = await sb.from('bot_commands').insert({ action }).select('id').single();
+            if (error) return say($('#bh-note'), friendly(error), true);
+            bhWaiting = data.id;
+            say($('#bh-note'), `${BH_NAMES[action]} sent. Waiting for the bot's host…`);
+          }).then(pollBot);
+        }));
+        $('#bh-login-btn').addEventListener('click', e => busy(e.currentTarget, async () => {
+          const { error } = await sb.from('bot_host').update({ host_login_at: new Date().toISOString() }).eq('id', 'rushed');
+          if (error) toast(friendly(error), true); else toast('Saved. Next login due in 14 days.');
+        }).then(pollBot));
+        document.addEventListener('visibilitychange', pollBot);
+      }
+      pollBot();
     }
 
     /* ---------- Founder-only Anonymous Bot Messenger ---------- */
