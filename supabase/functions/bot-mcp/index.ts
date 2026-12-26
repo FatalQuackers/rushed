@@ -3,6 +3,7 @@
 // Founder status is checked again on every request, so removing someone's role cuts them off at once.
 // Secrets: RUSHED_GITHUB_TOKEN (fine-grained, only this repo, "Contents: read and write").
 import { parse as parseJs } from 'npm:acorn@8.15.0';
+import { SECRET } from './patterns.ts';
 
 const env = (k: string) => (Deno.env.get(k) || '').trim();
 const SB = env('SUPABASE_URL').replace(/\/+$/, '');
@@ -180,7 +181,6 @@ function writable(p: string) {
   return p;
 }
 const TEXT = /\.(m?js|cjs|ts|json|html?|css|md|txt|sql|ya?ml|svg|xml|example)$|(^|\/)\.(gitignore|env\.example)$/i;
-const SECRET = /\b[\w-]{23,28}\.[\w-]{6}\.[\w-]{27,}\b|\bsb_secret_[\w-]{10,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 type Item = { path: string; type: string; sha: string; size?: number; mode: string };
 async function tree(ref: string): Promise<Item[]> {
   const t = await gh(`git/trees/${ref}?recursive=1`);
