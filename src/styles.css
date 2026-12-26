@@ -1978,3 +1978,29 @@ html.is-leaving main { opacity: 0; transform: translateY(-8px); }
 .intro-line::after { content: ""; display: block; height: 100%; background: #3b82f6; transform-origin: left; animation: intro-fill 1.1s cubic-bezier(.4,0,.2,1) both; }
 @keyframes intro-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes intro-fill { from { transform: scaleX(0); } }
+
+/* Homepage: the 10 most played games, the rest are on the Games page */
+#games .bgame-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+#games .bgame-card:nth-child(n+11) { display: none; }
+#games .bgame-body { gap: 8px; padding: 12px; align-content: space-between; grid-template-rows: auto 1fr auto; }
+#games .bgame-top, #games .bgame-body .text-link { display: none; }
+#games .bgame-body h3 { font-size: 15px; line-height: 1.3; }
+#games .bgame-stats { gap: 4px 10px; font-size: 12px; align-content: start; }
+#games .bgame-card .btn-outline { padding: 9px 8px; min-height: 0; font-size: 13px; text-align: center; }
+.games-more { display: flex; justify-content: center; margin-top: 30px; }
+@media (max-width: 1100px) { #games .bgame-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { #games .bgame-grid { gap: 10px; } #games .bgame-body { padding: 10px; } #games .bgame-body h3 { font-size: 13.5px; } }
+
+/* Homepage founder cards: shorter, with the avatar kept clear of the name */
+body[data-page="home"] .fcard { min-height: 300px; align-items: center; padding: 30px; }
+body[data-page="home"] .fcard-text { max-width: 58%; }
+body[data-page="home"] .fcard-meta, body[data-page="home"] .fcard-bio { display: none; }
+body[data-page="home"] .fcard h3 { font-size: clamp(20px, 2.3vw, 30px); margin: 0; }
+body[data-page="home"] .fcard .fcard-pose { left: auto; right: 4%; top: 6%; bottom: 0; height: 94%; max-width: 36%; transform: none; object-fit: contain; object-position: bottom center; -webkit-mask-image: linear-gradient(180deg, transparent, #000 14%); mask-image: linear-gradient(180deg, transparent, #000 14%); }
+body[data-page="home"] .fcard:hover .fcard-pose { transform: scale(1.03); }
+body[data-page="home"] .fcard-go { top: 16px; right: 16px; bottom: auto; width: 38px; height: 38px; }
+@media (max-width: 560px) {
+  body[data-page="home"] .fcard { min-height: 210px; padding: 20px; }
+  body[data-page="home"] .fcard h3 { font-size: 19px; white-space: normal; overflow-wrap: anywhere; }
+  body[data-page="home"] .fcard .fcard-pose { right: 2%; max-width: 38%; }
+}
