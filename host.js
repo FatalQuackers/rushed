@@ -297,6 +297,7 @@ async function main() {
   } else {
     console.warn('[Helper] No SUPABASE_SERVICE_ROLE_KEY, so the dashboard buttons are off. The bot still runs.');
   }
+  log(`[Helper] Ready on Node ${process.version}`);
   if (wanted === 'running') start();
   else log('[Helper] The bot was stopped from the dashboard, so it stays off. Press Start there to turn it on.');
   while (KEY && !quitting) {
