@@ -721,40 +721,30 @@
 
       <!-- Bot Messenger (Founder-only anonymous DMs & Channel messages) -->
       <section class="view" id="view-bot" hidden aria-labelledby="h-bot">
-        <header class="view-head">
-          <div><h1 id="h-bot">Bot control</h1></div>
-          <span class="bot-dot" id="bh-dot">Checking…</span>
-        </header>
-        <div class="grid-2">
-          <div class="box form">
-            <div class="box-head"><b>RUSHED bot</b><span class="hint" id="bh-up"></span></div>
-            <p class="muted" id="bh-text"></p>
-            <div class="row-btns">
-              <button type="button" class="btn btn-ok" data-bot="start">Start</button>
-              <button type="button" class="btn btn-ghost" data-bot="restart">Restart</button>
-              <button type="button" class="btn btn-ghost" data-bot="update">Update from GitHub</button>
-              <button type="button" class="btn btn-danger" data-bot="stop">Stop</button>
-            </div>
-            <p class="note" id="bh-note" role="status"></p>
-            <p class="hint" id="bh-version"></p>
-          </div>
-          <div class="box form">
-            <div class="box-head"><b>Host login</b><span class="hint">Every 14 days</span></div>
-            <p class="muted" id="bh-login"></p>
-            <div class="row-btns">
-              <a class="btn btn-ghost" href="https://wispbyte.com/client" target="_blank" rel="noopener noreferrer">Open Wispbyte</a>
-              <button type="button" class="btn btn-ghost" id="bh-login-btn">I logged in today</button>
+        <header class="view-head"><div><h1 id="h-bot">Bot control</h1></div></header>
+        <p class="bh-due" id="bh-due" hidden><span></span> <a class="link" href="https://wispbyte.com/client" target="_blank" rel="noopener noreferrer">Open Wispbyte</a></p>
+        <div class="bh" id="bh">
+          <div class="bh-top">
+            <div class="bh-state" role="status"><i aria-hidden="true"></i><b id="bh-dot">Checking</b><span id="bh-up"></span></div>
+            <div class="bh-acts">
+              <button type="button" data-bot="start" hidden>Start</button>
+              <button type="button" data-bot="restart">Restart</button>
+              <button type="button" data-bot="update">Update</button>
+              <button type="button" data-bot="stop">Stop</button>
             </div>
           </div>
+          <p class="bh-msg" id="bh-text" hidden></p>
+          <p class="bh-msg" id="bh-note" role="status" hidden></p>
+          <div class="bh-find">
+            <input type="search" id="bh-q" placeholder="Search the log" aria-label="Search the log" autocomplete="off">
+            <label><input type="checkbox" id="bh-bad"> Problems only <span id="bh-badn"></span></label>
+            <button type="button" class="link" id="bh-copy">Copy log</button>
+          </div>
+          <div class="bh-log" id="bh-logs" tabindex="0" role="log" aria-live="off" aria-label="Bot log"></div>
+          <button type="button" class="bh-jump" id="bh-jump" hidden>Jump to latest</button>
+          <div class="bh-foot"><span id="bh-version"></span><span id="bh-login"></span><button type="button" class="link" id="bh-login-btn">I logged in today</button></div>
         </div>
-        <div class="box">
-          <div class="box-head"><b>Live logs</b><span class="hint" id="bh-seen"></span></div>
-          <pre class="bot-logs" id="bh-logs" tabindex="0" aria-label="Bot logs"></pre>
-        </div>
-        <div class="box">
-          <div class="box-head"><b>Recent buttons</b></div>
-          <ul class="bot-cmds" id="bh-cmds"></ul>
-        </div>
+        <details class="bh-hist"><summary>Button history</summary><table><tbody id="bh-cmds"></tbody></table></details>
       </section>
 
       <section class="view" id="view-messenger" hidden aria-labelledby="h-msg">

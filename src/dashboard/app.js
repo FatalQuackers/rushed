@@ -1845,79 +1845,111 @@
     }
 
     /* ---------- Founder-only Bot control (talks to host.js on the bot's host) ---------- */
-    let bhTimer = null, bhBound = false, bhHost = null, bhWaiting = null;
+    let bhTimer = null, bhBound = false, bhHost = null, bhWaiting = null, bhStick = true, bhDrawn = '';
     const BH_NAMES = { start: 'Start', stop: 'Stop', restart: 'Restart', update: 'Update' };
+    const BH_BAD = /\berror\b|fail|crash|invalid|missing|couldn't|could not|stopped by itself|not found|refused|timed? ?out/i;
     const bhVisible = () => isFounder() && !appView.hidden && !$('#view-bot').hidden && document.visibilityState === 'visible';
+    const bhShow = (node, text, err) => { say(node, text, err); node.hidden = !text; };
+    const bhFor = iso => {
+      const m = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60e3)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+      return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : m ? `${m}m` : 'under a minute';
+    };
     async function pollBot() {
       clearTimeout(bhTimer);
       if (!bhVisible()) return;
       const [h, c] = await Promise.all([
         sb.from('bot_host').select('*').eq('id', 'rushed').maybeSingle(),
-        sb.from('bot_commands').select('id,action,status,result,created_at').order('id', { ascending: false }).limit(8),
+        sb.from('bot_commands').select('id,action,status,result,created_at').order('id', { ascending: false }).limit(10),
       ]);
-      if (h.error || c.error) paintBot(null, [], (h.error || c.error));
-      else paintBot(h.data, c.data || [], null);
+      const err = h.error || c.error;
+      paintBot(err ? bhHost : h.data, c.data || [], err);
       clearTimeout(bhTimer);
       if (bhVisible()) bhTimer = setTimeout(pollBot, 4000);
     }
+    function paintLog() {
+      const box = $('#bh-logs'), q = $('#bh-q').value.trim().toLowerCase(), badOnly = $('#bh-bad').checked;
+      const rows = String(bhHost?.logs || '').split('\n').filter(Boolean).map(l => {
+        const m = l.match(/^(\d{4}-\d\d-\d\dT[\d:]{8}Z) (.*)$/);
+        return { at: m ? new Date(m[1]) : null, text: m ? m[2] : l };
+      });
+      rows.forEach(r => { r.bad = BH_BAD.test(r.text); });
+      const bad = rows.filter(r => r.bad).length;
+      $('#bh-badn').textContent = bad ? `(${bad})` : '';
+      const key = JSON.stringify([bhHost?.logs, q, badOnly]);
+      if (key === bhDrawn) return;
+      bhDrawn = key;
+      const top = box.scrollTop, out = [];
+      let last = '';
+      for (const r of rows) {
+        if ((badOnly && !r.bad) || (q && !r.text.toLowerCase().includes(q))) continue;
+        const d = r.at ? r.at.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : last;
+        if (d !== last) { out.push(el('p', { class: 'day' }, d)); last = d; }
+        out.push(el('p', { class: r.bad ? 'bad' : '' }, el('time', {}, r.at ? r.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : ''), el('span', {}, r.text)));
+      }
+      if (!out.length) out.push(el('p', { class: 'none' }, !rows.length ? 'Nothing logged yet. Lines show up here once the bot is running on its new host.' : q ? `No lines match "${q}".` : 'No problems in the log.'));
+      box.replaceChildren(...out);
+      box.scrollTop = bhStick ? box.scrollHeight : top;
+    }
     function paintBot(h, cmds, err) {
       bhHost = h;
-      const linked = !!h?.last_seen && h.state !== 'offline' && Date.now() - new Date(h.last_seen).getTime() < 75e3;
+      const linked = !err && !!h?.last_seen && h.state !== 'offline' && Date.now() - new Date(h.last_seen).getTime() < 75e3;
       const on = linked && h.state === 'running';
-      const dot = $('#bh-dot');
-      dot.classList.toggle('on', on);
-      dot.textContent = !linked ? 'Not connected' : on ? 'Online' : h.state === 'crashed' ? 'Crashed, retrying' : 'Stopped';
-      const schema = err && /bot_host|bot_commands|schema cache|does not exist/i.test(err.message || '');
-      $('#bh-text').textContent = err
-        ? (schema ? 'The Bot control tables aren\'t in Supabase yet. Run the latest supabase/setup.sql in the SQL Editor.' : friendly(err))
-        : !h?.last_seen ? 'The helper hasn\'t connected yet. Set the main file to host.js on the bot\'s host.'
-        : !linked ? 'The host\'s server is off or can\'t be reached. Start it on the host\'s site.'
-        : on ? (h.crashes ? `Running. It has crashed ${h.crashes} time${h.crashes === 1 ? '' : 's'} recently, so check the logs.` : 'Running normally.')
-        : h.state === 'crashed' ? 'The bot crashed and will start again by itself.' : 'The bot is stopped. Press Start to turn it on.';
-      $('#bh-up').textContent = on && h.started_at ? `Started ${ago(h.started_at)}` : '';
-      $('#bh-version').textContent = h?.version ? `Version: ${h.version}` : '';
-      $('#bh-seen').textContent = h?.last_seen ? `Updated ${ago(h.last_seen)}` : '';
+      $('#bh').dataset.s = !linked ? 'off' : on ? 'on' : h.state;
+      $('#bh-dot').textContent = !linked ? 'Not connected' : on ? 'Online' : h.state === 'crashed' ? 'Crashed' : 'Stopped';
+      $('#bh-up').textContent = on && h.started_at ? `for ${bhFor(h.started_at)}` : !linked && h?.last_seen ? `last seen ${ago(h.last_seen)}` : '';
+      const noTable = err && /bot_host|bot_commands|schema cache|does not exist/i.test(err.message || '');
+      bhShow($('#bh-text'), err ? (noTable ? 'The Bot control tables are missing. Run the latest supabase/setup.sql in the Supabase SQL Editor.' : friendly(err))
+        : !h?.last_seen ? 'The bot hasn\'t connected to this page yet. On its host, set the main file to host.js and start the server.'
+        : !linked ? 'The host\'s server is off. Start it on the host\'s site, then these buttons will work.'
+        : h.state === 'crashed' ? 'It will start again by itself. The red lines below show what went wrong.'
+        : on && h.crashes ? `It crashed ${h.crashes} time${h.crashes === 1 ? '' : 's'} before this and came back.` : '', !!err);
       const active = cmds.find(x => ['pending', 'running'].includes(x.status) && Date.now() - new Date(x.created_at).getTime() < 5 * 60e3);
+      const off = linked && h.state === 'stopped';
       $$('[data-bot]').forEach(b => {
         const a = b.dataset.bot;
-        b.disabled = !linked || !!active || (a === 'start' && on) || (a === 'stop' && h.state === 'stopped');
+        b.hidden = (a === 'start' && !off) || (a === 'stop' && off);
+        b.disabled = !linked || !!active || (a === 'restart' && off);
+        b.textContent = active && active.action === a ? { start: 'Starting', stop: 'Stopping', restart: 'Restarting', update: 'Updating' }[a] : BH_NAMES[a];
       });
       if (bhWaiting) {
         const mine = cmds.find(x => x.id === bhWaiting);
-        if (mine && ['done', 'error'].includes(mine.status)) { say($('#bh-note'), mine.result, mine.status === 'error'); bhWaiting = null; }
+        if (mine && ['done', 'error'].includes(mine.status)) { bhShow($('#bh-note'), mine.result, mine.status === 'error'); bhWaiting = null; }
       }
+      $('#bh-version').textContent = h?.version ? `Running ${h.version}` : '';
       const left = h?.host_login_at ? Math.ceil(14 - (Date.now() - new Date(h.host_login_at).getTime()) / 864e5) : null;
-      const login = $('#bh-login');
-      login.textContent = left == null ? 'Wispbyte needs you to log in once every 14 days, or it stops the bot. Press the button after you log in and this will count down.'
-        : left > 0 ? `Log in to Wispbyte within ${left} day${left === 1 ? '' : 's'} to keep the bot online.` : 'Your Wispbyte login is due now. Log in, then press the button.';
-      login.classList.toggle('bot-due', left != null && left <= 3);
-      const pre = $('#bh-logs'), text = h?.logs || 'No logs yet.';
-      if (pre.textContent !== text) {
-        const stick = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
-        pre.textContent = text;
-        if (stick) pre.scrollTop = pre.scrollHeight;
-      }
-      $('#bh-cmds').replaceChildren(...(cmds.length ? cmds.map(x => el('li', {}, el('b', {}, BH_NAMES[x.action] || x.action),
-        el('span', { class: x.status === 'error' ? 'bad' : '' }, x.result || (x.status === 'running' ? 'Working…' : 'Waiting for the helper…')), el('span', {}, ago(x.created_at)))) : [el('li', {}, el('span', {}, 'No buttons pressed yet.'))]));
+      $('#bh-login').textContent = left == null ? 'Wispbyte login not recorded' : left > 0 ? `Wispbyte login due in ${left} day${left === 1 ? '' : 's'}` : 'Wispbyte login overdue';
+      $('#bh-due').hidden = left == null || left > 3;
+      $('#bh-due span').textContent = left > 0 ? `Log in to Wispbyte within ${left} day${left === 1 ? '' : 's'} or it will stop the bot.` : 'Your Wispbyte login is overdue, so it may stop the bot.';
+      paintLog();
+      $('#bh-cmds').replaceChildren(...(cmds.length ? cmds.map(x => el('tr', {}, el('td', {}, BH_NAMES[x.action] || x.action),
+        el('td', { class: x.status === 'error' ? 'bad' : '' }, x.result || (x.status === 'running' ? 'Working on it' : 'Waiting for the bot\'s host')), el('td', {}, ago(x.created_at)))) : [el('tr', {}, el('td', { colspan: 3 }, 'No buttons pressed yet.'))]));
     }
     function renderBot() {
       if (!isFounder()) return;
       if (!bhBound) {
         bhBound = true;
+        const box = $('#bh-logs');
         $$('[data-bot]').forEach(b => b.addEventListener('click', () => {
           const action = b.dataset.bot;
           if (action === 'stop' && !confirm('Stop the bot? Tickets, welcomes and commands won\'t work until you press Start.')) return;
           busy(b, async () => {
             const { data, error } = await sb.from('bot_commands').insert({ action }).select('id').single();
-            if (error) return say($('#bh-note'), friendly(error), true);
+            if (error) return bhShow($('#bh-note'), friendly(error), true);
             bhWaiting = data.id;
-            say($('#bh-note'), `${BH_NAMES[action]} sent. Waiting for the bot's host…`);
+            bhShow($('#bh-note'), '');
           }).then(pollBot);
         }));
         $('#bh-login-btn').addEventListener('click', e => busy(e.currentTarget, async () => {
           const { error } = await sb.from('bot_host').update({ host_login_at: new Date().toISOString() }).eq('id', 'rushed');
           if (error) toast(friendly(error), true); else toast('Saved. Next login due in 14 days.');
         }).then(pollBot));
+        $('#bh-q').addEventListener('input', paintLog);
+        $('#bh-bad').addEventListener('change', paintLog);
+        $('#bh-copy').addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText(bhHost?.logs || ''); toast('Log copied.'); } catch { toast('Couldn\'t copy. Select the lines and copy them instead.', true); }
+        });
+        box.addEventListener('scroll', () => { bhStick = box.scrollHeight - box.scrollTop - box.clientHeight < 40; $('#bh-jump').hidden = bhStick; });
+        $('#bh-jump').addEventListener('click', () => { box.scrollTop = box.scrollHeight; });
         document.addEventListener('visibilitychange', pollBot);
       }
       pollBot();
