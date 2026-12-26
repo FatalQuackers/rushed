@@ -6,12 +6,12 @@ const EVERY_MS = 2 * 24 * 60 * 60_000;
 const NEEDED = 3;
 const URL = 'https://rushedstudio.xyz/dashboard/#training';
 
-export function reminderText(name, quizDone, passed, waiting) {
+export function reminderText(name, quizDone, sent) {
   const steps = [];
   if (!quizDone) steps.push('Read "What to look for", then answer the 5 quick check questions.');
-  if (passed + waiting < NEEDED) steps.push(`Send ${NEEDED - passed - waiting} more game(s) in "Find 3 games". Staff need to pass ${NEEDED}.`);
+  if (sent < NEEDED) steps.push(`Send ${NEEDED - sent} more game(s) in "Find 3 games". Each one counts as soon as you send it.`);
   if (!steps.length) return null; // nothing left for them to do
-  return `Hi ${name}, your Scout academy isn't finished yet (${passed} of ${NEEDED} games passed).\n\n`
+  return `Hi ${name}, your Scout academy isn't finished yet (${sent} of ${NEEDED} games sent).\n\n`
     + steps.map((s, i) => `${i + 1}. ${s}`).join('\n')
     + `\n\nContinue here: ${URL}\nStuck? Ask staff in the Discord server.`;
 }
@@ -34,9 +34,9 @@ export async function sendAcademyReminders(client, supabase) {
     if (recent.length) continue;
     const quiz = await rows(supabase.from('training_progress').select('completed')
       .eq('user_id', m.id).eq('module_id', 'drill-case-studies').eq('completed', true));
-    const trials = await rows(supabase.from('trial_submissions').select('status').eq('user_id', m.id));
-    const count = s => trials.filter(t => t.status === s).length;
-    const text = reminderText(m.username, quiz.length > 0, count('passed'), count('pending'));
+    const trials = await rows(supabase.from('trial_submissions').select('link').eq('user_id', m.id));
+    const sentCount = new Set(trials.map(t => (String(t.link).match(/\d{5,}/) || [t.link])[0])).size;
+    const text = reminderText(m.username, quiz.length > 0, sentCount);
     if (!text) continue;
     // Log first: if the log can't be written, send nothing rather than repeat every hour.
     const log = await rows(supabase.from('discord_bot_messages').insert({

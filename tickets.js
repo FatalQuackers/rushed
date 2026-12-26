@@ -96,7 +96,7 @@ const BUILTIN_SNIPPETS = {
   academy: {
     label: 'Scout Academy Requirements',
     emoji: '🎓',
-    text: 'To qualify for the **Scout** role from **Learning**, complete all 3 gates inside **Dashboard → Scout Academy**:\n1. Pass all **6 Core Curriculum exams** (100%)\n2. Pass the **Case-Study Drill** (4/4)\n3. Get **3 Trial Dossiers** marked Passed by Staff\nOnce all 3 gates are green, reply here and Staff will promote you!',
+    text: 'To qualify for the **Scout** role from **Learning**, open **Dashboard → Scout Academy**:\n1. Answer the **5 quick check questions**\n2. Send **3 games** in "Find 3 games" (each counts as soon as you send it)\nThen reply here and Staff will promote you!',
   },
   info: {
     label: 'Need More Details',
@@ -544,13 +544,13 @@ async function fetchSupabaseDossier(supabase, discordId) {
     if (!prof) return null;
     const [progRes, trialsRes, gamesRes] = await Promise.all([
       supabase.from('training_progress').select('module_id,completed').eq('user_id', prof.id),
-      supabase.from('trial_submissions').select('status').eq('user_id', prof.id),
+      supabase.from('trial_submissions').select('link').eq('user_id', prof.id),
       supabase.from('games').select('status').eq('submitted_by', prof.id),
     ]);
     const prog = (progRes.data || []).filter(p => p.completed);
     const drillDone = prog.some(p => p.module_id === 'drill-case-studies');
     const coursesDone = prog.filter(p => p.module_id !== 'drill-case-studies').length;
-    const trialsPassed = (trialsRes.data || []).filter(t => t.status === 'passed').length;
+    const trialsPassed = new Set((trialsRes.data || []).map(t => (String(t.link).match(/\d{5,}/) || [t.link])[0])).size;
     const trialsPending = (trialsRes.data || []).filter(t => t.status === 'pending').length;
     const approvedGames = (gamesRes.data || []).filter(g => g.status === 'approved').length;
     const readyForScout = coursesDone >= 6 && drillDone && trialsPassed >= 3;
@@ -611,7 +611,7 @@ function buildTicketEmbed(ticket, dossier) {
       name: '📊 Live RUSHED Dashboard Dossier',
       value:
         `• **Account:** ${dossier.username} · **Role:** \`${dossier.role}\` (\`${dossier.status}\`) · **Roblox:** ${dossier.roblox}\n` +
-        `• **Scout Academy:** \`${dossier.coursesDone}/6\` courses · Drill: \`${dossier.drillDone ? 'Passed ✓' : 'Pending'}\` · Trials: \`${dossier.trialsPassed}/3\` passed` +
+        `• **Scout Academy:** \`${dossier.coursesDone}/6\` courses · Drill: \`${dossier.drillDone ? 'Passed ✓' : 'Pending'}\` · Trials: \`${dossier.trialsPassed}/3\` sent` +
         (dossier.trialsPending ? ` (${dossier.trialsPending} waiting)` : '') +
         (dossier.readyForScout && dossier.rawRole === 'learning' ? '\n🏆 **CERTIFIED — READY FOR SCOUT ROLE!**' : '') +
         (dossier.approvedGames ? `\n• **Target Games Approved:** ${dossier.approvedGames}` : ''),
