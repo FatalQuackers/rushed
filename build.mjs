@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '74'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '75'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -28,6 +28,13 @@ const FOUNDERS = [
 ];
 
 const BRANCH_CONFIG = [
+  {
+    id: '68149904',
+    url: 'https://www.roblox.com/communities/68149904/Rushed-Interactive#!/about',
+    fallbackName: 'Rushed Interactive',
+    fallbackOwner: 'RUSHED',
+    fallbackDesc: 'The RUSHED group.',
+  },
   {
     id: '35022311',
     url: 'https://www.roblox.com/communities/35022311/Toaster-Productionz#!/about',
