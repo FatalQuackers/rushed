@@ -1429,7 +1429,7 @@ end $$;
 -- =====================================================================
 create or replace function public.is_income_viewer() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.my_role() in ('founder','co_founder','management'), false)
+  select coalesce(public.my_role() = 'founder', false)
 $$;
 
 create table if not exists public.income_games (
@@ -1549,17 +1549,20 @@ alter table public.income_entries enable row level security;
 alter table public.income_settings enable row level security;
 alter table public.income_cx_requests enable row level security;
 drop policy if exists "income viewers read games" on public.income_games;
-drop policy if exists "owners manage income games" on public.income_games;
+drop policy if exists "founder manages income games" on public.income_games;
 drop policy if exists "income viewers read entries" on public.income_entries;
-drop policy if exists "owners manage income entries" on public.income_entries;
+drop policy if exists "founder manages income entries" on public.income_entries;
 drop policy if exists "income viewers read settings" on public.income_settings;
+drop policy if exists "founder changes income settings" on public.income_settings;
+drop policy if exists "owners manage income games" on public.income_games;
+drop policy if exists "owners manage income entries" on public.income_entries;
 drop policy if exists "owners change income settings" on public.income_settings;
 create policy "income viewers read games" on public.income_games for select to authenticated using (public.is_income_viewer());
-create policy "owners manage income games" on public.income_games for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "founder manages income games" on public.income_games for all to authenticated using (public.is_founder()) with check (public.is_founder());
 create policy "income viewers read entries" on public.income_entries for select to authenticated using (public.is_income_viewer());
-create policy "owners manage income entries" on public.income_entries for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "founder manages income entries" on public.income_entries for all to authenticated using (public.is_founder()) with check (public.is_founder());
 create policy "income viewers read settings" on public.income_settings for select to authenticated using (public.is_income_viewer());
-create policy "owners change income settings" on public.income_settings for update to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy "founder changes income settings" on public.income_settings for update to authenticated using (public.is_founder()) with check (public.is_founder());
 revoke all on public.income_games, public.income_entries, public.income_settings, public.income_cx_requests from anon, authenticated;
 grant select, insert, update, delete on public.income_games, public.income_entries to authenticated;
 grant select on public.income_settings to authenticated;
@@ -1701,7 +1704,7 @@ create or replace function public.income_tick() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s income_settings; got int; gid bigint;
 begin
-  if auth.uid() is not null and not public.is_owner() then raise exception 'Owners only'; end if;
+  if auth.uid() is not null and not public.is_founder() then raise exception 'Founder only'; end if;
   got := income_cx_process();
   select * into s from income_settings where id;
   if s.cx_enabled and (s.blocked_until is null or s.blocked_until < now()) then
@@ -1721,7 +1724,7 @@ create or replace function public.income_cx_fetch(gid bigint) returns text
 language plpgsql security definer set search_path = public as $$
 declare s income_settings; g income_games;
 begin
-  if not public.is_owner() then raise exception 'Owners only'; end if;
+  if not public.is_founder() then raise exception 'Founder only'; end if;
   select * into s from income_settings where id;
   select * into g from income_games where id = gid;
   if g.id is null then return 'Game not found.'; end if;

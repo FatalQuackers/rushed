@@ -130,7 +130,7 @@
     const isStaff = () => !!me && STAFF.includes(me.role);
     const isScout = () => !!me && me.role !== 'learning';
     const isLearning = () => !!me && me.role === 'learning';
-    const isIncomeViewer = () => !!me && [...OWNER, 'management'].includes(me.role);
+    const isIncomeViewer = () => isFounder();
     const CONTACT = { none: 'Not contacted', contacted: 'Contacted', talking: 'In talks', deal: 'Deal closed', declined: 'Declined' };
     const STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Passed' };
     const TRIAL_STATUS = { pending: 'Waiting for review', passed: 'Passed', needs_work: 'Sent back' };
@@ -3298,7 +3298,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       return { value, covered: days.size };
     }
     const pick = (kind, cur, gameId) => incEntries.filter(e => e.kind === kind && e.currency === cur && (gameId === undefined || e.game_id === gameId));
-    const isIncomeEditor = () => isOwner();
+    const isIncomeEditor = () => isFounder();
     // Most recent single day (up to today) that has an estimate, optionally for one game.
     const latestDay = gameId => {
       const days = pick('estimated', 'ROBUX', gameId).filter(e => e.period_start === e.period_end).map(e => dnum(e.period_start)).filter(d => d <= todayN());
@@ -3488,7 +3488,7 @@ grant insert, update, delete on public.site_games to authenticated;`;
       }).sort((a, b) => (b.yd ?? -1) - (a.yd ?? -1) || a.g.name.localeCompare(b.g.name));
       $('#inc-rows').replaceChildren(...rows.map(r => r.html));
       $('#inc-rows-empty').hidden = incGames.length > 0;
-      $('#inc-rows-empty').textContent = isIncomeEditor() ? 'No games tracked yet. Search for one below to start.' : 'No games tracked yet. An owner can add them.';
+      $('#inc-rows-empty').textContent = isIncomeEditor() ? 'No games tracked yet. Search for one below to start.' : 'No games tracked yet. The Founder can add them.';
     }
 
     const sourceCell = e => {
