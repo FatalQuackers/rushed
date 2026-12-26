@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B1220">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>RUSHED bot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="../mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="bot.css?v={{v}}">
+</head>
+<body>
+  <main class="gate" id="gate" hidden>
+    <h1>RUSHED bot</h1>
+    <p id="gate-text">Sign in with your Founder account.</p>
+    <div id="gate-in">
+      <button type="button" class="discord" id="discord">Sign in with Discord</button>
+      <form id="login" novalidate>
+        <label>Email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Sign in</button>
+      </form>
+    </div>
+    <p class="err" id="gate-err" role="alert" hidden></p>
+    <button type="button" class="link" id="gate-out" hidden>Sign out</button>
+  </main>
+
+  <div class="app" id="app" data-s="off" hidden>
+    <header class="top">
+      <div class="state" role="status"><i aria-hidden="true"></i><div><h1>RUSHED bot</h1><p><b id="state">Checking</b> <span id="up"></span></p></div></div>
+      <div class="acts">
+        <button type="button" data-bot="start" hidden>Start</button>
+        <button type="button" data-bot="restart">Restart</button>
+        <button type="button" data-bot="update">Update</button>
+        <button type="button" data-bot="stop">Stop</button>
+      </div>
+    </header>
+    <p class="msg" id="text" hidden></p>
+    <p class="msg ok" id="note" role="status" hidden></p>
+
+    <div class="body">
+      <section class="logs" aria-label="Log">
+        <div class="find">
+          <input type="search" id="q" placeholder="Search the log" aria-label="Search the log" autocomplete="off">
+          <label><input type="checkbox" id="bad"> Problems only <span id="badn"></span></label>
+          <button type="button" class="link" id="copy">Copy log</button>
+        </div>
+        <div class="log" id="log" tabindex="0" role="log" aria-live="off" aria-label="Bot log"></div>
+        <button type="button" class="jump" id="jump" hidden>Jump to latest</button>
+      </section>
+      <aside class="info">
+        <section>
+          <h2>Wispbyte login</h2>
+          <p id="login-due"></p>
+          <p class="pair"><a class="link" href="https://wispbyte.com/client" target="_blank" rel="noopener noreferrer">Open Wispbyte</a><button type="button" class="link" id="login-btn">I logged in today</button></p>
+        </section>
+        <section>
+          <h2>Code</h2>
+          <p id="version"></p>
+          <p><a class="link" href="https://github.com/FatalQuackers/rushed/commits/bot" target="_blank" rel="noopener noreferrer">See changes on GitHub</a></p>
+        </section>
+        <section>
+          <h2>Button history</h2>
+          <ul id="cmds"></ul>
+        </section>
+        <section class="who"><p>Signed in as <b id="me"></b></p><button type="button" class="link" id="out">Sign out</button></section>
+      </aside>
+    </div>
+  </div>
+  <p class="toast" id="toast" role="status" hidden></p>
+  <script src="../dashboard/config.js?v={{v}}"></script>
+  <script src="../dashboard/vendor/supabase.js?v={{v}}"></script>
+  <script src="bot.js?v={{v}}"></script>
+</body>
+</html>

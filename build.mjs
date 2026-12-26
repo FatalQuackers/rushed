@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '85'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '86'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -715,8 +715,8 @@ const pages = [];
     if (statSync(p).isDirectory()) list(p); else if (n.endsWith('.html')) pages.push(relative(dist, p));
   }
 })(dist);
-// Search engines: list every public page (the dashboard is marked noindex, so it's left out).
-const publicPages = pages.map(p => p.split(sep).join('/')).filter(p => p.endsWith('index.html') && !p.startsWith('dashboard/')).sort();
+// Search engines: list every public page (the dashboard and bot site are marked noindex, so they're left out).
+const publicPages = pages.map(p => p.split(sep).join('/')).filter(p => p.endsWith('index.html') && !p.startsWith('dashboard/') && !p.startsWith('bot/')).sort();
 writeFileSync(join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${publicPages.map(p => `  <url><loc>${SITE_URL}${p.replace(/index\.html$/, '')}</loc></url>`).join('\n')}

@@ -1252,7 +1252,7 @@ create policy "founders manage bot msgs" on public.discord_bot_messages
 revoke all on public.discord_bot_messages from anon, authenticated;
 grant select, insert, delete on public.discord_bot_messages to authenticated;
 
--- ---------- Founder-only Bot control (Dashboard -> Bot control) ----------
+-- ---------- Founder-only Bot control (the bot site, /bot/) ----------
 -- bot_host is written by the bot's helper (host.js). Founders can read it and
 -- save the date they last logged in to the host. bot_commands holds button presses.
 create table if not exists public.bot_host (
