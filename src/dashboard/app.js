@@ -1323,6 +1323,11 @@
       renderTraining();
     }));
 
+    // Guide links scroll to the section without changing the dashboard page.
+    $$('#view-training [data-go]').forEach(a => a.addEventListener('click', e => {
+      e.preventDefault();
+      document.getElementById(a.dataset.go).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
     const quizForm = $('#quiz-form');
     $('#quiz-list').replaceChildren(...QUIZ.map((x, i) => el('fieldset', { class: 'quick-q' },
       el('legend', {}, x.q),
@@ -1416,6 +1421,8 @@
         el('small', {}, `${fmt(t.ccu)} playing, efficiency ${eff(t).toFixed(1)}, sent ${ago(t.created_at)}`),
         t.feedback ? el('p', {}, `${nameOf(t.reviewed_by)}: ${t.feedback}`) : '')));
       $('#my-trials-empty').hidden = mine.length > 0;
+      $('#how-2').textContent = checked ? 'Step 2 ✓' : 'Step 2';
+      $('#how-4').textContent = passed >= REQUIRED_TRIALS ? 'Step 4 ✓' : 'Step 4';
       const done = $('#train-done');
       done.hidden = !(isLearning() && checked && passed >= REQUIRED_TRIALS);
       done.textContent = 'You\'ve finished. Message staff in Discord to get your Scout role.';
