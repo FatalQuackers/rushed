@@ -87,9 +87,9 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 - `/welcome-disable` — Disable welcome cards for that server
 - Slash commands auto-register in every server the bot joins (including your public community server!).
 
-## Dashboard control (`host.js`)
+## Bot site control (`host.js`)
 
-Set the host's **main file** to `host.js` instead of `index.js`. It runs the bot, restarts it after a crash, and takes Start, Stop, Restart and Update from **Dashboard → Bots** (Founders only). It needs the `bot_host` and `bot_commands` tables from `supabase/setup.sql`. Without them the bot still runs, only the buttons are off.
+Set the host's **main file** to `host.js` instead of `index.js`. It runs the bot, restarts it after a crash, and takes Start, Stop, Restart and Update from **[the bot site](https://rushedstudio.xyz/bot/)** (Founders only). It needs the `bot_host` and `bot_commands` tables from `supabase/setup.sql`. Without them the bot still runs, only the buttons are off.
 
 ## One bot for both servers
 

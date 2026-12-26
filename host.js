@@ -1,4 +1,4 @@
-// RUSHED bot helper: keeps the bot running and takes orders from Dashboard -> Bots.
+// RUSHED bot helper: keeps the bot running and takes orders from the bot site (rushedstudio.xyz/bot/).
 // Set this as the host's main file (instead of index.js). It starts index.js, restarts it
 // if it crashes, and handles Start / Stop / Restart / Update from the dashboard.
 import { spawn, execFile } from 'node:child_process';
