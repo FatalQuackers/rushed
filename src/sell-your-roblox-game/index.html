@@ -14,6 +14,33 @@
       <p class="rpage-lead">Busy with school or tired of updating? We buy Roblox games from developers for up to $5M USD and keep them going. See <a class="text-link" href="../games/">our games</a> and <a class="text-link" href="../branches/">our groups</a>.</p>
     </section>
 
+    <section class="rsec wrap" aria-labelledby="how-title">
+      <div class="rsec-head"><h2 id="how-title">How selling works</h2></div>
+      <div class="rgrid-3">
+        <article class="rcard"><span class="rcard-num">STEP 1</span><h3>Send your game</h3><p>Fill in the form below with your game link and Discord name.</p></article>
+        <article class="rcard"><span class="rcard-num">STEP 2</span><h3>We check it</h3><p>We look at your game and message you on Discord. If it fits, we make an offer.</p></article>
+        <article class="rcard"><span class="rcard-num">STEP 3</span><h3>You get paid</h3><p>If you accept, we pay you with PayPal or another method, and you transfer the game to us.</p></article>
+      </div>
+    </section>
+
+    <section class="rsec wrap" id="send" aria-labelledby="send-title">
+      <div class="rsec-head"><h2 id="send-title">Send us your game</h2></div>
+      <form class="talk-form sell-form" id="sell-form">
+        <label>Roblox game link<input name="game_link" type="url" required maxlength="300" placeholder="https://www.roblox.com/games/…" pattern="https://(www\.)?roblox\.com/.+"></label>
+        <div class="sell-row">
+          <label>Players right now<input name="players" type="number" min="0" max="10000000" placeholder="e.g. 250"></label>
+          <label>Asking price (USD)<input name="price" maxlength="60" placeholder="e.g. 2,000"></label>
+        </div>
+        <label>Your Discord name<input name="discord" required minlength="2" maxlength="60" placeholder="So we can message you"></label>
+        <label>Anything else <small>(optional)</small><textarea name="notes" maxlength="1000" rows="4"></textarea></label>
+        <div class="sell-actions">
+          <button class="btn-solid" type="submit">Send game</button>
+          <a class="btn-outline" href="https://discord.gg/xz2KCsZBz" target="_blank" rel="noopener">Message us on Discord</a>
+        </div>
+        <p id="sell-note" role="status"></p>
+      </form>
+    </section>
+
     <section class="rsec wrap" aria-label="Common questions">
       <div class="rgrid-2">
         <article class="rcard">
@@ -46,16 +73,30 @@
         </article>
       </div>
     </section>
-
-    <section class="rband wrap">
-      <div>
-        <h2>Send us your game</h2>
-        <p>Send us the link and a bit about it.</p>
-      </div>
-      <a class="btn-solid" href="../contact/">Contact us</a>
-    </section>
   </main>
 
 <!-- @footer -->
+  <script src="../dashboard/config.js"></script>
+  <script>
+    (function () {
+      var form = document.getElementById('sell-form'), note = document.getElementById('sell-note'), cfg = window.RUSHED_DASH || {};
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var v = function (n) { return form.elements[n].value.trim(); };
+        var row = { game_link: v('game_link'), players: v('players') ? Number(v('players')) : null, price: v('price') || null, discord: v('discord'), notes: v('notes') || null };
+        var button = form.querySelector('button'); button.disabled = true; note.textContent = 'Sending…';
+        fetch(cfg.supabaseUrl + '/rest/v1/sell_requests', { method: 'POST',
+          headers: { apikey: cfg.supabaseAnonKey, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(row) })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); form.reset(); note.textContent = 'Sent. We will message you on Discord.'; })
+          .catch(function () {
+            var text = 'I want to sell my game\n' + row.game_link + '\nPlayers: ' + (row.players == null ? '?' : row.players) + '\nAsking: ' + (row.price || '?') + (row.notes ? '\n' + row.notes : '');
+            var failed = 'Not sent. Please message us on Discord with your game link.';
+            if (!navigator.clipboard) { note.textContent = failed; return; }
+            navigator.clipboard.writeText(text).then(function () { note.textContent = 'Not sent. We copied your message: paste it to us on Discord.'; }, function () { note.textContent = failed; });
+          })
+          .then(function () { button.disabled = false; });
+      });
+    })();
+  </script>
 </body>
 </html>

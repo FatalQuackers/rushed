@@ -2004,3 +2004,11 @@ body[data-page="home"] .fcard-go { top: 16px; right: 16px; bottom: auto; width: 
   body[data-page="home"] .fcard h3 { font-size: 19px; white-space: normal; overflow-wrap: anywhere; }
   body[data-page="home"] .fcard .fcard-pose { right: 2%; max-width: 38%; }
 }
+
+/* Sell form */
+.sell-form { max-width: 640px; }
+.sell-form label { font: 600 14px var(--f-body); letter-spacing: 0; text-transform: none; color: var(--text); }
+.sell-form input, .sell-form textarea { border-radius: 8px; }
+.sell-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.sell-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+@media (max-width: 560px) { .sell-row { grid-template-columns: 1fr; } }

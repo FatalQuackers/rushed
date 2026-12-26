@@ -601,6 +601,10 @@
       <!-- Submissions -->
       <section class="view" id="view-submissions" hidden aria-labelledby="h-subs">
         <header class="view-head"><div><h1 id="h-subs">Review queue</h1></div></header>
+        <div class="box" id="sell-box" hidden>
+          <div class="box-head"><b>Games for sale</b><span class="hint">Sent from the website's sell form</span></div>
+          <div class="cards" id="sell-list"></div>
+        </div>
         <div class="chips" id="sub-chips" role="group" aria-label="Filter by status">
           <button type="button" data-f="pending" aria-pressed="true">Waiting</button><button type="button" data-f="approved" aria-pressed="false">Approved</button>
           <button type="button" data-f="rejected" aria-pressed="false">Passed</button><button type="button" data-f="all" aria-pressed="false">All</button>

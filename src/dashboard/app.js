@@ -1536,7 +1536,24 @@
       subFilter = b.dataset.f; $$('#sub-chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); renderSubs();
     }));
     $('#sub-mine').addEventListener('change', () => renderSubs());
+    // Requests from the public sell form. The box stays hidden until the table exists (supabase/sell-form.sql).
+    async function renderSellRequests() {
+      if (!isStaff()) { $('#sell-box').hidden = true; return; }
+      const { data, error } = await sb.from('sell_requests').select('*').eq('status', 'new').order('created_at', { ascending: false }).limit(50);
+      $('#sell-box').hidden = !!error || !data.length;
+      if (error) return;
+      $('#sell-list').replaceChildren(...data.map(r => el('article', { class: 'sub pending' },
+        el('div', { class: 'sub-top' }, el('span', {}, ago(r.created_at))),
+        el('h3', {}, el('a', { href: r.game_link, target: '_blank', rel: 'noopener noreferrer' }, r.game_link)),
+        el('p', {}, `Discord: ${r.discord} · Players: ${r.players ?? '?'} · Asking: ${r.price || '?'}`),
+        r.notes ? el('p', { class: 'dossier-text' }, r.notes) : '',
+        el('div', { class: 'row-btns' }, el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: async () => {
+          if (await run(sb.from('sell_requests').update({ status: 'done' }).eq('id', r.id), 'Marked as handled.')) renderSellRequests();
+        } }, 'Mark handled')))));
+    }
+
     function renderSubs() {
+      renderSellRequests();
       $('#sub-mine-wrap').hidden = !isStaff();
       const mineOnly = !isStaff() || $('#sub-mine').checked;
       $('#h-subs').textContent = isStaff() ? 'Review queue' : 'Your submissions.';
