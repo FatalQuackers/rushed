@@ -136,6 +136,27 @@
   $('#jump').addEventListener('click', () => { box.scrollTop = box.scrollHeight; });
   document.addEventListener('visibilitychange', pollBot);
 
+  /* ---------- Claude connector ---------- */
+  $('#mcp-url').textContent = `${CFG.supabaseUrl}/functions/v1/bot-mcp`;
+  $('#mcp-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#mcp-url').textContent); toast('Address copied.'); } catch { toast('Couldn\'t copy. Select the address and copy it instead.', true); }
+  });
+  async function paintClaude() {
+    const { data, error } = await sb.from('mcp_grants').select('id,client_name,created_at,last_used_at,profiles(username)').order('created_at', { ascending: false }).limit(20);
+    $('#mcp-list').replaceChildren(...(error ? [el('li', {}, 'Connections couldn\'t be loaded.')] : data.map(g => {
+      const off = el('button', { type: 'button', class: 'link' }, 'Disconnect');
+      off.addEventListener('click', () => {
+        if (!confirm(`Disconnect ${g.client_name} for ${g.profiles?.username || 'this Founder'}?`)) return;
+        busy(off, async () => {
+          const { error: e } = await sb.from('mcp_grants').delete().eq('id', g.id);
+          if (e) toast(friendly(e), true); else toast('Disconnected.');
+          await paintClaude();
+        });
+      });
+      return el('li', {}, el('b', {}, `${g.client_name}, ${g.profiles?.username || 'Founder'}`), ' ', el('time', {}, g.last_used_at ? `used ${ago(g.last_used_at)}` : 'not used yet'), el('br'), off);
+    })));
+  }
+
   /* ---------- sign in ---------- */
   // Uses the same accounts as the dashboard. Discord always returns to the dashboard address
   // (the one allowed in Supabase), which then sends the person back here.
@@ -170,7 +191,15 @@
     $('#gate-text').textContent = !session ? 'Sign in with your Founder account.' : `${me ? me.username : 'This account'} isn't a Founder, so it can't control the bot.`;
     if (error) $('#gate-text').textContent = 'Your account couldn\'t be checked.';
     bhShow($('#gate-err'), error ? friendly(error) : '', true);
-    if (ok) { $('#me').textContent = me.username; pollBot(); } else clearTimeout(bhTimer);
+    if (ok) {
+      // Someone came here from Claude to sign in, so send them on to the approval page
+      try {
+        const c = JSON.parse(sessionStorage.getItem('rushed-connect') || 'null');
+        sessionStorage.removeItem('rushed-connect');
+        if (c && Date.now() - c.t < 15 * 60e3 && c.q.startsWith('?')) return location.replace(`connect/${c.q}`);
+      } catch {}
+      $('#me').textContent = me.username; pollBot(); paintClaude();
+    } else clearTimeout(bhTimer);
   }
   open();
 })();

@@ -1299,6 +1299,42 @@ grant select, update (host_login_at) on public.bot_host to authenticated;
 grant select, insert (action) on public.bot_commands to authenticated;
 grant select, insert, update, delete on public.bot_host, public.bot_commands to service_role;
 
+-- ---------- Claude connector for the bot site (supabase/functions/bot-mcp) ----------
+-- One row per approved connection. Deleting it disconnects that Claude straight away.
+create table if not exists public.mcp_grants (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references public.profiles(id) on delete cascade,
+  client_name  text not null default 'Claude',
+  created_at   timestamptz not null default now(),
+  last_used_at timestamptz
+);
+-- Hashes of sign-in codes and tokens. Nobody can read these from the website.
+create table if not exists public.mcp_secrets (
+  hash         text primary key,
+  kind         text not null check (kind in ('code','access','refresh')),
+  grant_id     uuid not null references public.mcp_grants(id) on delete cascade,
+  client_hash  text not null,
+  challenge    text,
+  redirect_uri text,
+  expires_at   timestamptz not null
+);
+create index if not exists mcp_secrets_grant_idx on public.mcp_secrets (grant_id);
+create index if not exists mcp_secrets_expires_idx on public.mcp_secrets (expires_at);
+create index if not exists mcp_grants_user_idx on public.mcp_grants (user_id);
+
+alter table public.mcp_grants enable row level security;
+alter table public.mcp_secrets enable row level security;
+drop policy if exists "founders see claude connections" on public.mcp_grants;
+drop policy if exists "founders remove claude connections" on public.mcp_grants;
+create policy "founders see claude connections" on public.mcp_grants
+  for select to authenticated using (public.is_founder());
+create policy "founders remove claude connections" on public.mcp_grants
+  for delete to authenticated using (public.is_founder());
+
+revoke all on public.mcp_grants, public.mcp_secrets from anon, authenticated;
+grant select, delete on public.mcp_grants to authenticated;
+grant select, insert, update, delete on public.mcp_grants, public.mcp_secrets to service_role;
+
 -- ---------- Founder-only Website Games (public read, founder write) ------
 create table if not exists public.site_games (
   id          bigint generated always as identity primary key,

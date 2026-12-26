@@ -64,6 +64,10 @@ button { cursor: pointer; }
 .pair { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .info ul { list-style: none; display: grid; gap: 8px; }
 .info li b { color: var(--text); } .info li time { color: var(--faint); } .info li .bad { color: var(--red); }
+.url { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--text); user-select: all; }
+.can { display: grid; gap: 6px; padding-left: 20px; }
+#ask { display: grid; gap: 16px; } #ask p { color: var(--soft); font-size: 14px; }
+.gate .yes { min-height: 46px; border: 0; border-radius: 4px; background: #2563EB; color: #fff; font-weight: 600; } .gate .yes:disabled { opacity: .6; }
 .info .who { border-bottom: 0; justify-items: start; } .who b { color: var(--text); }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 11px 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--bar); }
 .toast.err { color: var(--red); }

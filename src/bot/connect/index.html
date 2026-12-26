@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B1220">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Connect Claude to RUSHED bot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="../../mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../bot.css?v={{v}}">
+</head>
+<body>
+  <main class="gate">
+    <h1>Connect Claude</h1>
+    <p id="text">Checking your account…</p>
+    <div id="ask" hidden>
+      <ul class="can">
+        <li>See the bot's status and logs</li>
+        <li>Start, stop, restart and update the bot</li>
+        <li>Read, edit and delete code for the bot and the website</li>
+      </ul>
+      <p id="dest"></p>
+      <button type="button" class="yes" id="yes">Allow</button>
+      <a class="link" href="../">Cancel</a>
+    </div>
+    <p class="err" id="err" role="alert" hidden></p>
+  </main>
+  <script src="../../dashboard/config.js?v={{v}}"></script>
+  <script src="../../dashboard/vendor/supabase.js?v={{v}}"></script>
+  <script src="connect.js?v={{v}}"></script>
+</body>
+</html>

@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '87'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '88'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -722,6 +722,21 @@ writeFileSync(join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 ${publicPages.map(p => `  <url><loc>${SITE_URL}${p.replace(/index\.html$/, '')}</loc></url>`).join('\n')}
 </urlset>
 `);
+// Tells Claude where to sign in for the bot connector (supabase/functions/bot-mcp)
+const MCP = 'https://ddaxsaaqljibhhatyhpz.supabase.co/functions/v1/bot-mcp';
+mkdirSync(join(dist, '.well-known'), { recursive: true });
+writeFileSync(join(dist, '.well-known', 'oauth-authorization-server'), JSON.stringify({
+  issuer: 'https://rushedstudio.xyz',
+  authorization_endpoint: 'https://rushedstudio.xyz/bot/connect/',
+  token_endpoint: `${MCP}/token`,
+  registration_endpoint: `${MCP}/register`,
+  response_types_supported: ['code'],
+  grant_types_supported: ['authorization_code', 'refresh_token'],
+  code_challenge_methods_supported: ['S256'],
+  token_endpoint_auth_methods_supported: ['none'],
+  scopes_supported: ['bot'],
+  authorization_response_iss_parameter_supported: true,
+}, null, 2));
 writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}sitemap.xml\n`);
 if (!pages.includes('index.html')) { console.error('Build failed: index.html missing'); process.exit(1); }
 console.log(`Built ${pages.length} pages: ${pages.join(', ')}`);
