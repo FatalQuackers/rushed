@@ -1100,8 +1100,8 @@
       $('#st-gems').textContent = gems.length;
       $('#st-eff').textContent = gems.length ? (gems.reduce((t, g) => t + eff(g), 0) / gems.length).toFixed(1) : '—';
       if (isLearning()) {
-        $('#st-pending-label').textContent = 'Academy games passed';
-        $('#st-pending').textContent = `${Math.min(passedGames(me.id), REQUIRED_TRIALS)} of ${REQUIRED_TRIALS}`;
+        $('#st-pending-label').textContent = 'Academy games sent';
+        $('#st-pending').textContent = `${Math.min(sentGames(me.id), REQUIRED_TRIALS)} of ${REQUIRED_TRIALS}`;
       } else {
         $('#st-pending-label').textContent = isStaff() ? 'Waiting for review' : 'Your waiting games';
         $('#st-pending').textContent = games.filter(g => g.status === 'pending' && (isStaff() || g.submitted_by === me.id)).length;
@@ -1308,7 +1308,8 @@
       { q: 'The owner asks how much we\'ll pay. What do you do?', opts: ['Offer a price', 'Pass them to a Founder'], ans: 1, why: 'Only Founders talk about price.' },
     ];
     const passedCheck = id => trainingProg.some(p => p.user_id === id && p.module_id === DRILL_ID && p.completed);
-    const passedGames = id => trials.filter(t => t.user_id === id && t.status === 'passed').length;
+    // A game counts as soon as it is sent; the same link only counts once. No staff pass needed.
+    const sentGames = id => new Set(trials.filter(t => t.user_id === id).map(t => (String(t.link).match(/\d{5,}/) || [t.link])[0])).size;
 
     let trainTab = null, staffTrialFilter = 'pending';
     const setTrainTab = tab => {
@@ -1413,18 +1414,18 @@
 
     function renderTraining() {
       setTrainTab(trainTab || (isStaff() ? 'staff' : 'learn'));
-      const checked = passedCheck(me.id), mine = trials.filter(t => t.user_id === me.id), passed = passedGames(me.id);
+      const checked = passedCheck(me.id), mine = trials.filter(t => t.user_id === me.id), sent = sentGames(me.id);
       $('#quiz-state').textContent = checked ? 'Done' : '5 questions';
-      $('#my-trials-count').textContent = `${Math.min(passed, REQUIRED_TRIALS)} of ${REQUIRED_TRIALS} passed`;
+      $('#my-trials-count').textContent = `${Math.min(sent, REQUIRED_TRIALS)} of ${REQUIRED_TRIALS} sent`;
       $('#my-trials').replaceChildren(...mine.map(t => el('li', {},
         el('div', { class: 'pick-top' }, el('a', { href: robloxUrl(t.link) || '#', target: '_blank', rel: 'noopener noreferrer' }, t.name), pill(t.status, TRIAL_STATUS[t.status] || t.status)),
         el('small', {}, `${fmt(t.ccu)} playing, efficiency ${eff(t).toFixed(1)}, sent ${ago(t.created_at)}`),
         t.feedback ? el('p', {}, `${nameOf(t.reviewed_by)}: ${t.feedback}`) : '')));
       $('#my-trials-empty').hidden = mine.length > 0;
       $('#how-2').textContent = checked ? 'Step 2 ✓' : 'Step 2';
-      $('#how-4').textContent = passed >= REQUIRED_TRIALS ? 'Step 4 ✓' : 'Step 4';
+      $('#how-4').textContent = sent >= REQUIRED_TRIALS ? 'Step 4 ✓' : 'Step 4';
       const done = $('#train-done');
-      done.hidden = !(isLearning() && checked && passed >= REQUIRED_TRIALS);
+      done.hidden = !(isLearning() && checked && sent >= REQUIRED_TRIALS);
       done.textContent = 'You\'ve finished. Message staff in Discord to get your Scout role.';
 
       // Staff: check trainees
@@ -1432,12 +1433,12 @@
         const learners = team.filter(m => m.role === 'learning' && m.status === 'approved');
         $('#staff-trainees-empty').hidden = learners.length > 0;
         $('#staff-trainees').replaceChildren(...learners.map(m => {
-          const check = passedCheck(m.id), tPass = passedGames(m.id), ready = check && tPass >= REQUIRED_TRIALS;
+          const check = passedCheck(m.id), tPass = sentGames(m.id), ready = check && tPass >= REQUIRED_TRIALS;
           return el('div', { class: 'tr', role: 'row' },
             el('span', { role: 'cell', class: 'person' }, avatar(m.username, m.discord_avatar), el('b', {}, m.username)),
             el('span', { role: 'cell', 'data-label': 'Discord' }, m.discord ? `${m.discord}${m.discord_id ? ' (linked)' : ''}` : '—'),
             el('span', { role: 'cell', 'data-label': 'Quick check' }, pill(check ? 'approved' : 'pending', check ? 'Passed' : 'Not yet')),
-            el('span', { role: 'cell', 'data-label': 'Games passed' }, `${tPass} of ${REQUIRED_TRIALS}`),
+            el('span', { role: 'cell', 'data-label': 'Games sent' }, `${tPass} of ${REQUIRED_TRIALS}`),
             el('span', { role: 'cell', 'data-label': 'Status' }, pill(ready ? 'approved' : 'learning', ready ? 'Ready for Scout' : 'Learning')));
         }));
 
