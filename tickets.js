@@ -23,6 +23,7 @@ import {
   ChannelType,
   EmbedBuilder,
   ModalBuilder,
+  OverwriteType,
   PermissionFlagsBits,
   SlashCommandBuilder,
   StringSelectMenuBuilder,
@@ -179,6 +180,19 @@ function getStaffRoleIds(gCfg) {
 function parseRoleIds(raw) {
   const matches = String(raw || '').match(/\d{15,22}/g) || [];
   return [...new Set(matches)];
+}
+
+// Sort saved staff/owner IDs into real roles, real members, and IDs that no longer
+// exist in this server. discord.js refuses the whole channel if one ID is unknown.
+export async function resolveAccessIds(guild, ids) {
+  const out = { roles: [], members: [], missing: [] };
+  for (const id of new Set(ids.filter(Boolean).map(String))) {
+    if (guild.roles.cache.has(id)) out.roles.push(id);
+    else if (await guild.roles.fetch(id).catch(() => null)) out.roles.push(id);
+    else if (await guild.members.fetch(id).catch(() => null)) out.members.push(id);
+    else out.missing.push(id);
+  }
+  return out;
 }
 
 function setGuildConfig(guildId, patch) {
@@ -918,6 +932,7 @@ export async function handleTicketInteraction(
       if (maxOpen) patch.maxOpen = maxOpen;
       const saved = setGuildConfig(interaction.guildId, patch);
       const allStaffIds = getStaffRoleIds(saved);
+      const { missing } = await resolveAccessIds(interaction.guild, [...allStaffIds, saved.ownerRoleId]);
 
       const panelEmbed = new EmbedBuilder()
         .setColor(0xf34b3f)
@@ -956,7 +971,10 @@ export async function handleTicketInteraction(
           `• **Staff Roles:** ${allStaffIds.length ? allStaffIds.map(id => `<@&${id}>`).join(' ') : 'Admins / Manage Roles'}\n` +
           `• **Owner Escalation Role:** ${saved.ownerRoleId ? `<@&${saved.ownerRoleId}>` : 'Not set (optional)'}\n` +
           `• **Transcript Logs:** ${saved.logChannelId ? `<#${saved.logChannelId}>` : 'Not set (optional)'}\n` +
-          `• **Max Open / User:** ${saved.maxOpen}`
+          `• **Max Open / User:** ${saved.maxOpen}` +
+          (missing.length
+            ? `\n\n⚠️ Not found in this server, so they won't get ticket access: ${missing.map(id => `\`${id}\``).join(', ')}. Run this command again with the right roles.`
+            : '')
       );
     }
 
@@ -1365,9 +1383,10 @@ export async function handleTicketInteraction(
     const chanName = `${prio.emoji}-${dept.short}-${String(num).padStart(3, '0')}-${safeUser}`;
 
     const overwrites = [
-      { id: interaction.guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+      { id: interaction.guild.id, type: OverwriteType.Role, deny: [PermissionFlagsBits.ViewChannel] },
       {
         id: interaction.user.id,
+        type: OverwriteType.Member,
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
@@ -1378,6 +1397,7 @@ export async function handleTicketInteraction(
       },
       {
         id: interaction.client.user.id,
+        type: OverwriteType.Member,
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
@@ -1390,10 +1410,16 @@ export async function handleTicketInteraction(
       },
     ];
     const staffRoleIds = getStaffRoleIds(gCfg);
-    const allOverwriteRoles = [...new Set([...staffRoleIds, ...(gCfg.ownerRoleId ? [gCfg.ownerRoleId] : [])])];
-    for (const rid of allOverwriteRoles) {
+    const access = await resolveAccessIds(interaction.guild, [...staffRoleIds, gCfg.ownerRoleId]);
+    if (access.missing.length) {
+      console.warn(
+        `[Tickets] Skipping staff/owner IDs not found in ${interaction.guild.name}: ${access.missing.join(', ')}. Re-run /ticket-panel to fix.`
+      );
+    }
+    for (const id of [...access.roles, ...access.members]) {
       overwrites.push({
-        id: rid,
+        id,
+        type: access.roles.includes(id) ? OverwriteType.Role : OverwriteType.Member,
         allow: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
@@ -1415,7 +1441,9 @@ export async function handleTicketInteraction(
       });
     } catch (err) {
       return interaction.editReply(
-        `Could not create ticket channel (make sure the bot has **Manage Channels** permission): ${err.message}`
+        err.code === 50013 || err.code === 50001
+          ? 'Could not create ticket channel: the bot needs **Manage Channels** and **Manage Roles**, and access to the ticket category.'
+          : `Could not create ticket channel: ${err.message}`
       );
     }
 
@@ -1446,7 +1474,10 @@ export async function handleTicketInteraction(
     };
 
     const dossier = await fetchSupabaseDossier(supabase, interaction.user.id);
-    const staffPings = staffRoleIds.map(id => `<@&${id}>`).join(' ');
+    const staffPings = staffRoleIds
+      .filter(id => !access.missing.includes(id))
+      .map(id => (access.roles.includes(id) ? `<@&${id}>` : `<@${id}>`))
+      .join(' ');
     const mentionLine = staffPings ? `<@${interaction.user.id}> ${staffPings}` : `<@${interaction.user.id}>`;
     const controlMsg = await channel.send({
       content: mentionLine,
