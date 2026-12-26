@@ -40,6 +40,7 @@ import {
 import { formCommands, handleFormInteraction, processPendingFormWork } from './forms.js';
 import { handleWelcomeInteraction, handleWelcomeMember, welcomeCommands } from './welcome.js';
 import { processBotMessages } from './messenger.js';
+import { sendAcademyReminders } from './reminders.js';
 
 // Also load bot/.env when launched from the repository root (e.g. Bot-Hosting.net)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -651,6 +652,20 @@ async function runBotMessengerQueue() {
   }
 }
 
+async function runAcademyReminders() {
+  if (!client || reminderBusy) return;
+  reminderBusy = true;
+  try {
+    const sent = await sendAcademyReminders(client, supabase);
+    if (sent) console.log(`[RUSHED Bot] Sent ${sent} academy reminder(s)`);
+  } catch (err) {
+    console.warn('[RUSHED Bot] Academy reminder error:', err.message);
+  } finally {
+    reminderBusy = false;
+  }
+}
+let reminderBusy = false;
+
 function attachClientEvents(c) {
   c.once('clientReady', async () => {
     console.log(`[RUSHED Bot] Logged in as ${c.user.tag} across ${c.guilds.cache.size} server(s)`);
@@ -663,6 +678,10 @@ function attachClientEvents(c) {
     await runDashboardTicketQueue();
     await runDashboardFormQueue();
     await runBotMessengerQueue();
+
+    // Academy reminders: check hourly; each learner gets at most one every 2 days
+    setTimeout(runAcademyReminders, 60_000);
+    setInterval(runAcademyReminders, 60 * 60_000);
 
     // Keep heartbeat fresh so Dashboard shows "Bot online"
     setInterval(sendHeartbeat, 60_000);
