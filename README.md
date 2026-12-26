@@ -87,6 +87,14 @@ You can also paste exact Discord Role IDs inside **Dashboard → Settings → Di
 - `/welcome-disable` — Disable welcome cards for that server
 - Slash commands auto-register in every server the bot joins (including your public community server!).
 
+## Dashboard control (`host.js`)
+
+Set the host's **main file** to `host.js` instead of `index.js`. It runs the bot, restarts it after a crash, and takes Start, Stop, Restart and Update from **Dashboard → Bots** (Founders only). It needs the `bot_host` and `bot_commands` tables from `supabase/setup.sql`. Without them the bot still runs, only the buttons are off.
+
+## One bot for both servers
+
+Set `GAME_GUILD_ID` in `.env` to the game server's ID, invite the RUSHED bot there, and leave `GAME_BOT_TOKEN` blank. The RUSHED bot then runs the voice channel features below itself. Change its nickname and picture in that server to brand it as Soulforge.
+
 ## Soulforge bot (second bot, same program)
 
 Set `GAME_BOT_TOKEN` in `.env` and the Soulforge bot starts alongside the RUSHED bot. It has its own login, commands and saved data (code in [`soulforge/`](soulforge/)) and never touches the RUSHED dashboard. It needs no privileged intents.

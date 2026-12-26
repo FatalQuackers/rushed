@@ -41,6 +41,7 @@ import { formCommands, handleFormInteraction, processPendingFormWork } from './f
 import { handleWelcomeInteraction, handleWelcomeMember, welcomeCommands } from './welcome.js';
 import { processBotMessages } from './messenger.js';
 import { sendAcademyReminders } from './reminders.js';
+import { attachSoulforge, soulforgeCommands } from './soulforge/attach.js';
 
 // Also load bot/.env when launched from the repository root (e.g. Bot-Hosting.net)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -64,6 +65,8 @@ const SUPABASE_SERVICE_KEY = clean(
 const DEFAULT_GUILD_ID = clean(
   process.env.DISCORD_GUILD_ID || '1573726328954294395'
 );
+// One-bot mode: the game server's ID. The RUSHED bot runs the voice channel features there itself.
+const GAME_GUILD_ID = clean(process.env.GAME_GUILD_ID);
 const DASHBOARD_URL = clean(
   process.env.DASHBOARD_URL || 'https://fatalquackers.github.io/rushed/dashboard/'
 );
@@ -587,8 +590,9 @@ const commands = [
 async function registerCommands(guildId) {
   try {
     const rest = new REST({ version: '10' }).setToken(DISCORD_TOKEN);
-    await rest.put(Routes.applicationGuildCommands(client.user.id, guildId), { body: commands });
-    console.log(`[RUSHED Bot] Registered ${commands.length} slash commands on server ${guildId}.`);
+    const body = guildId === GAME_GUILD_ID ? [...commands, ...soulforgeCommands] : commands;
+    await rest.put(Routes.applicationGuildCommands(client.user.id, guildId), { body });
+    console.log(`[RUSHED Bot] Registered ${body.length} slash commands on server ${guildId}.`);
   } catch (err) {
     console.error(`[RUSHED Bot] Failed registering slash commands on ${guildId}:`, err.message);
   }
@@ -792,7 +796,10 @@ function attachClientEvents(c) {
     } catch {}
   });
 
+  const soulforge = GAME_GUILD_ID ? attachSoulforge(c, GAME_GUILD_ID) : null;
+
   c.on('interactionCreate', async interaction => {
+    if (await soulforge?.(interaction)) return;
     try {
       const handledTicket = await handleTicketInteraction(interaction, {
         supabase,
@@ -1161,6 +1168,7 @@ async function startBot(withMessageContent = true) {
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
   ];
+  if (GAME_GUILD_ID) intents.push(GatewayIntentBits.GuildVoiceStates);
   if (withMessageContent) intents.push(GatewayIntentBits.MessageContent);
 
   client = new Client({ intents });
@@ -1195,9 +1203,12 @@ async function startBot(withMessageContent = true) {
 
 startBot(process.env.DISABLE_MESSAGE_CONTENT !== 'true');
 
-// Second bot (Soulforge game server), only if its token is set. Loaded separately so it can't stop the RUSHED bot starting.
+// Second bot (Soulforge game server), only if its token is set and one-bot mode is off.
+// Loaded separately so it can't stop the RUSHED bot starting.
 const GAME_BOT_TOKEN = clean(process.env.GAME_BOT_TOKEN);
-if (GAME_BOT_TOKEN && GAME_BOT_TOKEN === DISCORD_TOKEN) {
+if (GAME_GUILD_ID) {
+  if (GAME_BOT_TOKEN) console.log('[Soulforge] One-bot mode is on (GAME_GUILD_ID), so the separate Soulforge bot stays off.');
+} else if (GAME_BOT_TOKEN && GAME_BOT_TOKEN === DISCORD_TOKEN) {
   console.error('[Soulforge] GAME_BOT_TOKEN is the same as the RUSHED token. It needs its own bot from the Discord Developer Portal.');
 } else if (GAME_BOT_TOKEN) {
   import('./soulforge/index.js')

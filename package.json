@@ -5,7 +5,7 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node host.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

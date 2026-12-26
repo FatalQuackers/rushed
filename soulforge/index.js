@@ -1,7 +1,8 @@
 // Soulforge Discord bot — runs inside the same program as the RUSHED bot, with its own login.
 // Nothing here touches RUSHED's database, and a failure here never stops the RUSHED bot.
-import { Client, GatewayIntentBits, MessageFlags } from 'discord.js';
-import { catchUp, onChannelDelete, onInteraction, onVoiceState, voiceCommands } from './voice.js';
+import { Client, GatewayIntentBits } from 'discord.js';
+import { safeInteraction } from './attach.js';
+import { catchUp, onChannelDelete, onVoiceState, voiceCommands } from './voice.js';
 
 const RETRY_MS = 60_000;
 
@@ -33,16 +34,7 @@ export async function startSoulforge(token) {
   on('guildCreate', register);
   on('voiceStateUpdate', onVoiceState);
   on('channelDelete', onChannelDelete);
-  on('interactionCreate', async i => {
-    try {
-      await onInteraction(i);
-    } catch (err) {
-      console.error('[Soulforge] Command failed:', err.message);
-      const content = 'Something went wrong. Check my permissions and try again.';
-      if (i.deferred || i.replied) await i.editReply({ content }).catch(() => {});
-      else if (i.isRepliable()) await i.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
-    }
-  });
+  on('interactionCreate', safeInteraction);
 
   try {
     await client.login(token);
