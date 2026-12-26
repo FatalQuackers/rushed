@@ -3310,8 +3310,22 @@ grant insert, update, delete on public.site_games to authenticated;`;
       const view = $('#view-income');
       if (!view || view.hidden || document.hidden || dlg.open || !isIncomeViewer()) return;
       if (view.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
-      incReload();
+      incRefresh();
     }, 60_000);
+
+    // While an owner has this page open: save any answers that came in, then ask about the one game
+    // read longest ago (each game at most once an hour). Stops if CreatorExchange has refused access.
+    async function incRefresh() {
+      await loadIncome();
+      const st = incSettings;
+      if (isIncomeEditor() && st && st.cx_enabled && !(st.blocked_until && new Date(st.blocked_until) > new Date())) {
+        const at = g => (g.cx_checked_at ? Date.parse(g.cx_checked_at) : 0);
+        const due = incGames.filter(g => g.cx_auto && g.cx_url && Date.now() - at(g) > 3600_000).sort((a, b) => at(a) - at(b))[0];
+        await sb.rpc('income_tick');
+        if (due) await sb.rpc('income_cx_fetch', { gid: due.id });
+      }
+      incReload();
+    }
 
     async function renderIncome() {
       if (!isIncomeViewer()) return;
