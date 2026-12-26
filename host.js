@@ -6,9 +6,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { config as loadEnv } from 'dotenv';
+import { config as loadEnv, parse as parseEnv } from 'dotenv';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+// The bot gets this clean copy and reads .env itself, so a Restart picks up changes to .env
+const BASE_ENV = { ...process.env };
 loadEnv({ path: join(ROOT, '.env') });
 const clean = v => String(v || '').trim().replace(/^["']|["']$/g, '').trim();
 
@@ -26,10 +28,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 
 // ---------- Logs (secrets are removed before anything leaves this machine) ----------
-const secrets = Object.entries(process.env)
-  .filter(([k, v]) => /TOKEN|KEY|SECRET|PASS/i.test(k) && clean(v).length >= 8)
-  .map(([, v]) => clean(v))
-  .sort((a, b) => b.length - a.length);
+const secretSet = new Set();
+let secrets = [];
+function learnSecrets(env) {
+  for (const [k, v] of Object.entries(env)) if (/TOKEN|KEY|SECRET|PASS/i.test(k) && clean(v).length >= 8) secretSet.add(clean(v));
+  secrets = [...secretSet].sort((a, b) => b.length - a.length);
+}
+learnSecrets(process.env);
 
 export function hideSecrets(text) {
   let out = String(text);
@@ -90,10 +95,13 @@ let version = null;
 function start() {
   clearTimeout(retryTimer);
   if (child) return;
+  try {
+    learnSecrets(parseEnv(readFileSync(join(ROOT, '.env'))));
+  } catch {} // no .env file: the host's own settings are used
   state = 'running';
   startedAt = now();
   dirty = true;
-  const proc = spawn(process.execPath, [ENTRY], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawn(process.execPath, [ENTRY], { cwd: ROOT, env: BASE_ENV, stdio: ['ignore', 'pipe', 'pipe'] });
   child = proc;
   let over = false;
   const collect = stream => {
