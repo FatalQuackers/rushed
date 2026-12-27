@@ -565,6 +565,7 @@
   };
 
   const syncSiteGroupsFromSupabase = async () => {
+    if (!config.showGroups) return false; // groups are switched off in build.mjs
     let updated = false;
     if (config.supabaseUrl && config.supabaseAnonKey) {
       try {

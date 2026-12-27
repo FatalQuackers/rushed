@@ -10,7 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
-const VERSION = '92'; // bump to make browsers fetch fresh CSS/JS
+const VERSION = '93'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
 // Read public Supabase settings from src/dashboard/config.js so build & live site stay in sync.
@@ -21,11 +21,12 @@ const SUPABASE_URL = (dashConfigText.match(/supabaseUrl\s*:\s*['"]([^'"]+)['"]/)
 const SUPABASE_ANON_KEY = (dashConfigText.match(/supabaseAnonKey\s*:\s*['"]([^'"]+)['"]/) || [])[1] || '';
 
 const FOUNDERS = [
-  { username: 'SHARKDEV_ALT2', robloxUsername: 'SHARKDEV_ALT2', role: 'Founder', branch: 'Rushed Interactive', color: 'red',
-    bio: 'Co-runs RUSHED.', fallbackUrl: 'https://www.roblox.com/search/users?keyword=SHARKDEV_ALT2' },
-  { username: 'FatalQuackers', robloxUsername: 'kianmeister', role: 'Founder', branch: 'Rushed Interactive', color: 'purple',
-    bio: 'Co-runs RUSHED.', fallbackUrl: 'https://www.roblox.com/users/489642564/profile' },
+  { username: 'FatalQuackers', robloxUsername: 'kianmeister', role: 'Founder', branch: 'RUSHED', color: 'purple',
+    bio: 'Runs RUSHED.', fallbackUrl: 'https://www.roblox.com/users/489642564/profile' },
 ];
+
+// Roblox groups are switched off on the public site. Set to true to bring them back (the Branches page was removed on 27 Dec 2026).
+const SHOW_GROUPS = false;
 
 // Groups no longer shown on the site, even if the dashboard still lists them.
 const REMOVED_GROUPS = new Set(['35022311', '1054269862']);
@@ -55,22 +56,7 @@ const BRANCH_CONFIG = [
 ];
 
 // Games published outside the branch groups (e.g. a partner's group) that should still be listed.
-const EXTRA_GAMES = [
-  {
-    universeId: '10615385321',
-    placeId: '94808001424784',
-    name: '+1 Ninja Monkey Escape [W2🧑‍💻]',
-    label: 'RUSHED',
-    url: 'https://www.roblox.com/games/94808001424784/1-Ninja-Monkey-Escape',
-  },
-  {
-    universeId: '9745798212',
-    placeId: '139574563597312',
-    name: 'Push the Rock',
-    label: 'RUSHED',
-    url: 'https://www.roblox.com/games/139574563597312/Push-the-Rock',
-  },
-];
+const EXTRA_GAMES = [];
 
 // Braces are escaped too, so text from Roblox can never look like a {{marker}} to the page filler.
 const esc = s => String(s ?? '').replace(/[&<>"'{}]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '{': '&#123;', '}': '&#125;' }[c]));
@@ -320,6 +306,7 @@ async function loadExtraGames(activeDbGames, hiddenIds) {
 // Groups come from the dashboard (Supabase site_groups). BRANCH_CONFIG is only used if that can't be reached,
 // and for each group's fallback text.
 async function loadBranchConfig() {
+  if (!SHOW_GROUPS) return [];
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return BRANCH_CONFIG;
   try {
     const rows = await fetchJson(
@@ -485,6 +472,7 @@ ${branches.map(b => `  <section class="branch-card" id="branch-${esc(b.id)}" dat
 }
 
 function renderHeroBranchesHtml(branches) {
+  if (!SHOW_GROUPS) return '';
   const totalMembers = branches.reduce((s, b) => s + (b.members || 0), 0);
   const seen = new Set();
   const allGames = [...branches.flatMap(b => b.games), ...extraGames].filter(g => !seen.has(g.universeId) && seen.add(g.universeId));
@@ -513,6 +501,7 @@ function renderStudioStatsHtml(branches) {
   const livePayload = JSON.stringify({
     supabaseUrl: SUPABASE_URL,
     supabaseAnonKey: SUPABASE_ANON_KEY,
+    showGroups: SHOW_GROUPS,
     branches: branches.map(b => ({
       id: b.id,
       name: b.name,
@@ -533,12 +522,12 @@ function renderStudioStatsHtml(branches) {
     })),
   }).replace(/</g, '\\u003c');
   const stat = (key, value, label, extra = '') => `<div class="sstat${extra}"><b data-sstat="${key}">${value}</b><span data-sstat-label="${key}">${label}</span></div>`;
-  return `<div class="studio-stats" role="group" aria-label="RUSHED totals across all groups">
+  return `<div class="studio-stats${SHOW_GROUPS ? '' : ' no-groups'}" role="group" aria-label="RUSHED totals">
   ${stat('playing', `<i class="live-dot" aria-hidden="true"></i>${playing.toLocaleString('en-US')}`, 'Playing now', ' sstat-live')}
   ${stat('visits', fmt(visits), 'Total visits')}
-  ${stat('members', members.toLocaleString('en-US'), 'Group members')}
+  ${SHOW_GROUPS ? stat('members', members.toLocaleString('en-US'), 'Group members') : ''}
   ${stat('games', games.length, `Public ${games.length === 1 ? 'game' : 'games'}`)}
-  ${stat('groups', branches.length, `Roblox ${branches.length === 1 ? 'group' : 'groups'}`)}
+  ${SHOW_GROUPS ? stat('groups', branches.length, `Roblox ${branches.length === 1 ? 'group' : 'groups'}`) : ''}
 </div>
 <script type="application/json" id="rushed-live-data">${livePayload}</script>`;
 }
@@ -587,18 +576,18 @@ const SITE_URL = 'https://rushedstudio.xyz/';
 const shareGames = [...new Map([...branchesData.flatMap(b => b.games), ...extraGames].map(g => [g.universeId, g])).values()];
 const shareStats = await getShareStats({
   siteUrl: SITE_URL,
-  playing: shareGames.reduce((t, g) => t + (g.playing || 0), 0),
+  games: shareGames.length,
   visits: shareGames.reduce((t, g) => t + (g.visits || 0), 0),
   complete: robloxFailures === 0,
 });
-const sharePeak = fmt(shareStats.peak), shareVisits = fmt(shareStats.visits);
-console.log(`[build] Link preview: ${sharePeak} peak CCU, ${shareVisits} visits.`);
+const shareGameCount = `${shareStats.games} ${shareStats.games === 1 ? 'game' : 'games'}`, shareVisits = fmt(shareStats.visits);
+console.log(`[build] Link preview: ${shareGameCount}, ${shareVisits} visits.`);
 
 function renderPage(html, depth, rel = 'index.html') {
   const rootPath = depth === 0 ? '' : '../'.repeat(depth);
   const pagePath = rel.split(sep).slice(0, -1).join('/');
   const base = { root: rootPath, v: VERSION, url: SITE_URL + (pagePath ? pagePath + '/' : ''),
-    peak: sharePeak, visits: shareVisits, shareimg: `${SITE_URL}banner-share.jpg?v=${sharePeak}-${shareVisits}` };
+    games: shareGameCount, visits: shareVisits, shareimg: `${SITE_URL}banner-share.jpg?v=real-${shareStats.games}-${shareVisits}` };
   let out = html.replace(/<!--\s*@(header|head|footer|backdrop|team|branches|hero_branches|branch_games|studio_stats)\b([^>]*?)-->/g, (m, name, rest) => {
     const a = attrs(rest);
     let piece = fill(parts[name], { ...base, ...a });
@@ -633,10 +622,10 @@ if (existsSync(dist)) rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 walk(src);
 
-// Link preview picture. If drawing fails, the plain copy from src/ is used so the site still publishes.
+// Link preview picture, drawn from the real totals and the thumbnails of the games on the site.
 writeFileSync(join(dist, 'share-stats.json'), JSON.stringify(shareStats));
 try {
-  writeFileSync(join(dist, 'banner-share.jpg'), await drawShareImage(root, `${sharePeak} PEAK CCU`, `${shareVisits} VISITS`));
+  writeFileSync(join(dist, 'banner-share.jpg'), await drawShareImage(root, shareGameCount.toUpperCase(), `${shareVisits} VISITS`, shareGames.map(g => g.thumbUrl)));
 } catch (err) {
   console.warn('[build] Could not draw the link preview picture:', err.message);
 }
@@ -700,14 +689,13 @@ ${others.map(o => `        <li><a class="text-link" href="../${esc(o.placeId)}/"
 // Plain-text summary of the site for AI tools (llms.txt).
 writeFileSync(join(dist, 'llms.txt'), `# RUSHED Studio
 
-> Roblox game studio that makes Roblox games and buys them from other developers. Run by SHARKDEV_ALT2 and FatalQuackers.
+> Roblox game studio that makes Roblox games and buys them from other developers. Run by FatalQuackers.
 
 Also called RUSHED, RUSHED Studios, RUSHED Games and RushedRoblox. Official website: ${SITE_URL}
 
 ## Pages
 - [About](${SITE_URL}about/): who we are and how we work
 - [Games](${SITE_URL}games/): public games with player counts and links
-- [Groups](${SITE_URL}branches/): our Roblox groups
 - [Team](${SITE_URL}team/): founders and how to join the scouts
 - [Sell your Roblox game](${SITE_URL}sell-your-roblox-game/): what we look for and what to send
 - [Contact](${SITE_URL}contact/)

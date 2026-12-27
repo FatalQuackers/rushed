@@ -1004,6 +1004,10 @@ body[data-page="home"] .theme-btn { display: none; }
 .rhero-stats { max-width: 1240px; margin: 0 auto 44px; }
 .studio-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 16px; background: var(--bg); overflow: hidden; }
 .rpage-head .studio-stats { margin-top: 28px; }
+/* Groups switched off: three totals, one-column hero, one founder card */
+.studio-stats.no-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rhero-inner > .rhero-copy:only-child { grid-column: 1 / -1; max-width: 860px; }
+.fcards > .fcard:only-child { grid-column: 1 / -1; max-width: 640px; }
 .sstat { display: grid; gap: 6px; padding: 18px 20px; border-left: 1px solid var(--line); }
 .sstat:first-child { border-left: 0; }
 .sstat b { display: flex; align-items: center; gap: 9px; font: clamp(24px, 2.6vw, 34px)/1 var(--f-display); letter-spacing: -.02em; color: var(--text); }
