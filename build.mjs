@@ -5,11 +5,18 @@ import { rmSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, 
 import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getShareStats, drawShareImage } from './share-image.mjs';
+import { PAUSED, buildPausedSite } from './pause.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 const partialsDir = join(src, '_partials');
+
+if (PAUSED) {
+  buildPausedSite(src, dist);
+  process.exit(0);
+}
+
 const VERSION = '93'; // bump to make browsers fetch fresh CSS/JS
 const HIDDEN_LABEL = '__hidden__';
 
